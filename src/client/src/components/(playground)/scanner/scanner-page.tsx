@@ -839,6 +839,11 @@ export default function ScannerPage() {
 									check={forgeRun.check}
 									loadingDetail={forgeRun.loading}
 									loadError={forgeRun.error}
+									connectorId={selected?.id}
+									onPullRequestUpdated={(run) => {
+										setForgeRunId(run.id);
+										void load({ quiet: true });
+									}}
 								/>
 							) : (
 								<ScannerWorkspace

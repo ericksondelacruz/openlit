@@ -1,0 +1,10 @@
+---
+title: 'Get Forge pull request'
+openapi: 'GET /api/scanners/{id}/forge/{runId}/pr'
+---
+
+Return the pull request opened from a Forge run, with its **state** and **checks** read from GitHub on each call.
+
+When the run has no pull request yet, the response carries **access** (whether the connector's token can push to the repository) and **defaults** (the suggested base branch, branch, file path, title, and description). If another run of the connector holds a pull request for the same repository that GitHub does not report as merged or closed, **existing** names that run and its pull request.
+
+See [Scanner connectors](/latest/openlit/connectors/scanner#pull-requests) for the token it needs.

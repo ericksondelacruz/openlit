@@ -338,7 +338,10 @@
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/findings",
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge",
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-run",
-                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-check"
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-check",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-pr",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-pr-create",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/forge-pr-update"
                     ]
                   }
                 ]

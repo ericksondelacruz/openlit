@@ -3,11 +3,13 @@ import { tmpdir } from "os";
 import { delimiter, join } from "path";
 
 const PORT = Number(process.env.E2E_PORT || 3011);
+const GITHUB_PORT = Number(process.env.E2E_GITHUB_PORT || 3012);
 const BASE_URL = `http://localhost:${PORT}`;
 const STATE_DIR = join(tmpdir(), "openlit-e2e");
 const FIXTURE_BIN = join(__dirname, "e2e", "fixtures", "bin");
 
-// Hermetic server: its own SQLite file, build directory and fake Trustabl CLI.
+// Hermetic server: its own SQLite file, build directory, fake Trustabl CLI
+// and fake GitHub API.
 const serverEnv = {
 	E2E_STATE_DIR: STATE_DIR,
 	SQLITE_DATABASE_URL: `file:${join(STATE_DIR, "openlit-e2e.db")}`,
@@ -15,6 +17,7 @@ const serverEnv = {
 	NEXTAUTH_URL: BASE_URL,
 	OPENLIT_NEXT_DIST_DIR: ".next-e2e",
 	OPENLIT_RUNTIME_CACHE: join(STATE_DIR, "cache"),
+	OPENLIT_GITHUB_API_URL: `http://localhost:${GITHUB_PORT}`,
 	TRUSTABL_BIN: join(FIXTURE_BIN, "trustabl"),
 	// Shadows `crontab` so startup cron installs never touch the real one.
 	PATH: `${FIXTURE_BIN}${delimiter}${process.env.PATH || ""}`,
@@ -40,13 +43,23 @@ export default defineConfig({
 		viewport: { width: 1512, height: 900 },
 	},
 	projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1512, height: 900 } } }],
-	webServer: {
-		command: `node e2e/prepare.js && npx next dev -p ${PORT}`,
-		url: `${BASE_URL}/login`,
-		env: serverEnv,
-		reuseExistingServer: false,
-		timeout: 300_000,
-		stdout: "ignore",
-		stderr: "pipe",
-	},
+	webServer: [
+		{
+			command: "node e2e/fixtures/github.js",
+			url: `http://localhost:${GITHUB_PORT}/health`,
+			env: { E2E_GITHUB_PORT: String(GITHUB_PORT) },
+			reuseExistingServer: false,
+			stdout: "ignore",
+			stderr: "pipe",
+		},
+		{
+			command: `node e2e/prepare.js && npx next dev -p ${PORT}`,
+			url: `${BASE_URL}/login`,
+			env: serverEnv,
+			reuseExistingServer: false,
+			timeout: 300_000,
+			stdout: "ignore",
+			stderr: "pipe",
+		},
+	],
 });

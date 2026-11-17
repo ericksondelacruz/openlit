@@ -4,12 +4,16 @@ import { useRef, useState } from "react";
 import {
 	AlertTriangle,
 	Check,
+	CheckCircle2,
 	Clock,
 	Copy,
 	Download,
+	ExternalLink,
 	FileCode2,
 	FileText,
+	GitPullRequest,
 	Layers,
+	Loader2,
 	RefreshCw,
 	ShieldAlert,
 } from "lucide-react";
@@ -27,6 +31,11 @@ import {
 import getMessage from "@/constants/messages";
 import { formatBrowserDateTime, formatDate } from "@/utils/date";
 import { forgeSkillPreviewMarkdown } from "@/lib/platform/connectors/scanner/forge-skill";
+import type { ScannerForgePrExisting } from "@/lib/platform/connectors/scanner/forge-pr";
+import type {
+	ScannerPullRequest,
+	ScannerPullRequestStatus,
+} from "@/lib/platform/connectors/scanner/github-pr";
 import type { ScannerForgeCheck, ScannerForgeRun } from "@/lib/platform/connectors/scanner/types";
 
 type SkillMode = "preview" | "raw";
@@ -110,6 +119,13 @@ export default function ScannerForgeSkillView({
 	runs,
 	onSelectRun,
 	onRegenerate,
+	repo,
+	pullRequest,
+	prStatus,
+	prBusy,
+	onCreatePr,
+	onUpdatePr,
+	existing,
 }: {
 	run: ScannerForgeRun;
 	detail: ScannerForgeRun;
@@ -117,6 +133,16 @@ export default function ScannerForgeSkillView({
 	runs: ScannerForgeRun[];
 	onSelectRun: (id: string) => void;
 	onRegenerate: (run: ScannerForgeRun) => void;
+	/** `owner/repo`, for the pull request banner. */
+	repo?: string;
+	pullRequest?: ScannerPullRequest;
+	/** Live state; absent while loading or when GitHub could not be reached. */
+	prStatus?: ScannerPullRequestStatus;
+	prBusy?: boolean;
+	onCreatePr?: () => void;
+	onUpdatePr?: () => void;
+	/** Another run's open pull request for this repository; it replaces Create PR. */
+	existing?: ScannerForgePrExisting;
 }) {
 	const messages = getMessage();
 	const [mode, setMode] = useState<SkillMode>("preview");
@@ -126,6 +152,13 @@ export default function ScannerForgeSkillView({
 	const summary = detail.summary || run.summary;
 	const stamp = summary?.stamp;
 	const stale = check?.status === "stale";
+	const chipPr = pullRequest || existing?.pullRequest;
+	const chipStatus = pullRequest ? prStatus : existing?.status;
+	const prState = chipStatus ? messages.SCANNER_PR_STATE[chipStatus.state] : undefined;
+	const prOpen = prStatus?.state === "open";
+	// Open, or not known yet: the banner stays until GitHub says the PR is merged or closed.
+	const showPrBanner = Boolean(pullRequest) && (!prStatus || prOpen);
+	const updatesPr = stale && Boolean(pullRequest) && prOpen && Boolean(onUpdatePr);
 	const counts = summary?.severityCounts || { critical: 0, high: 0, medium: 0, low: 0 };
 	const sha = shortSha(stamp?.rulesSha);
 	const title = [summary?.name, run.fileName].filter(Boolean).join(" · ");
@@ -182,6 +215,18 @@ export default function ScannerForgeSkillView({
 							{check && check.status !== "error" ? (
 								<ScannerForgeStatusBadge status={stale ? "stale" : "current"} />
 							) : null}
+							{chipPr ? (
+								<a
+									href={chipPr.url}
+									target="_blank"
+									rel="noreferrer"
+									className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-1.5 text-[10px] font-medium text-violet-700 hover:underline dark:border-violet-900/70 dark:bg-violet-950/40 dark:text-violet-300"
+								>
+									<GitPullRequest className="size-3" />
+									<span>{messages.SCANNER_FORGE_PR_CHIP(chipPr.number, prState)}</span>
+									<ExternalLink className="size-3" />
+								</a>
+							) : null}
 						</div>
 						{subtitle ? (
 							<p className="mt-0.5 truncate text-[11px] text-muted-foreground">{subtitle}</p>
@@ -200,9 +245,53 @@ export default function ScannerForgeSkillView({
 							<RefreshCw className="size-3.5" />
 							{messages.SCANNER_FORGE_REGENERATE}
 						</Button>
+						{pullRequest ? (
+							<Button size="sm" className="h-8 gap-1.5" disabled>
+								<GitPullRequest className="size-3.5" />
+								{messages.SCANNER_FORGE_PR_OPENED_BUTTON}
+							</Button>
+						) : existing ? (
+							<span title={messages.SCANNER_FORGE_PR_EXISTS(existing.pullRequest.number)}>
+								<Button size="sm" className="h-8 gap-1.5" disabled>
+									<GitPullRequest className="size-3.5" />
+									{messages.SCANNER_FORGE_PR_OPENED_BUTTON}
+								</Button>
+							</span>
+						) : onCreatePr ? (
+							<Button size="sm" className="h-8 gap-1.5" onClick={onCreatePr}>
+								<GitPullRequest className="size-3.5" />
+								{messages.SCANNER_FORGE_CREATE_PR}
+							</Button>
+						) : null}
 						<ScannerForgeRunPicker runs={runs} selectedRun={run} onSelectRun={onSelectRun} />
 					</div>
 				</div>
+
+				{pullRequest && showPrBanner ? (
+					<div className="flex items-center justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300">
+						<span className="flex min-w-0 items-center gap-2">
+							<CheckCircle2 className="size-3.5 shrink-0" />
+							<span className="break-words">
+								{messages.SCANNER_FORGE_PR_BANNER(
+									pullRequest.number,
+									repo || pullRequest.repo,
+									pullRequest.branch,
+									pullRequest.base,
+									pullRequest.path
+								)}
+							</span>
+						</span>
+						<a
+							href={pullRequest.url}
+							target="_blank"
+							rel="noreferrer"
+							className="inline-flex shrink-0 items-center gap-1 font-medium underline underline-offset-2"
+						>
+							{messages.SCANNER_PR_VIEW_ON_GITHUB}
+							<ExternalLink className="size-3" />
+						</a>
+					</div>
+				) : null}
 
 				{stale ? (
 					<div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900/70 dark:bg-amber-950/30">
@@ -217,12 +306,24 @@ export default function ScannerForgeSkillView({
 										{messages.SCANNER_FORGE_CHECK_LINE(check.message)}
 									</p>
 								) : null}
+								{updatesPr && pullRequest ? (
+									<p className="mt-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+										{messages.SCANNER_FORGE_STALE_PR_NOTE(pullRequest.number)}
+									</p>
+								) : null}
 							</div>
 						</div>
-						<Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => onRegenerate(run)}>
-							<RefreshCw className="size-3.5" />
-							{messages.SCANNER_FORGE_REGENERATE}
-						</Button>
+						{updatesPr ? (
+							<Button size="sm" className="h-8 shrink-0 gap-1.5" disabled={prBusy} onClick={onUpdatePr}>
+								{prBusy ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+								{messages.SCANNER_FORGE_REGENERATE_UPDATE_PR}
+							</Button>
+						) : (
+							<Button size="sm" className="h-8 shrink-0 gap-1.5" onClick={() => onRegenerate(run)}>
+								<RefreshCw className="size-3.5" />
+								{messages.SCANNER_FORGE_REGENERATE}
+							</Button>
+						)}
 					</div>
 				) : null}
 

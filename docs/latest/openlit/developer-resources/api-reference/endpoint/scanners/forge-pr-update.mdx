@@ -1,0 +1,10 @@
+---
+title: 'Update Forge pull request'
+openapi: 'PUT /api/scanners/{id}/forge/{runId}/pr'
+---
+
+Regenerate a stale skill into its open pull request. OpenLIT runs Forge again with the run's policies, rules ref, and file name, commits the new `SKILL.md` to the pull request's branch, and returns the new run, which now holds the pull request.
+
+The request returns `409` when the run has no pull request or GitHub reports it merged or closed; Forge does not run in that case. If Forge fails, nothing is pushed.
+
+See [Scanner connectors](/latest/openlit/connectors/scanner#pull-requests) for the token it needs.

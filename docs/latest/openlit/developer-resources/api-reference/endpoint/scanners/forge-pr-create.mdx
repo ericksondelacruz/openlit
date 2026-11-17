@@ -1,0 +1,10 @@
+---
+title: 'Open Forge pull request'
+openapi: 'POST /api/scanners/{id}/forge/{runId}/pr'
+---
+
+Open a pull request that adds a succeeded Forge run's `SKILL.md` to the repository. OpenLIT branches from the head of `baseBranch`, commits the skill at `path`, and opens the pull request. If a file already exists at `path`, the commit replaces it.
+
+The request returns `409` when the run has no skill or already has a pull request, another run's skill pull request for the repository is still open, the branch already exists, or the base branch does not exist.
+
+See [Scanner connectors](/latest/openlit/connectors/scanner#pull-requests) for the token it needs.

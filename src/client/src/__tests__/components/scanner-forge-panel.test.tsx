@@ -7,6 +7,20 @@ import ScannerForgePanel, {
 } from "@/components/(playground)/scanner/scanner-forge-panel";
 import { parseForgeSkill } from "@/lib/platform/connectors/scanner/forge-skill";
 import type { ScannerForgeRun } from "@/lib/platform/connectors/scanner/types";
+import type { ScannerPullRequest } from "@/lib/platform/connectors/scanner/github-pr";
+import {
+	SCANNER_FORGE_CREATE_PR,
+	SCANNER_FORGE_PR_BANNER,
+	SCANNER_FORGE_PR_CHIP,
+	SCANNER_FORGE_PR_DIALOG_TITLE,
+	SCANNER_FORGE_PR_EXISTS,
+	SCANNER_FORGE_PR_OPENED_BUTTON,
+	SCANNER_FORGE_REGENERATE_UPDATE_PR,
+	SCANNER_FORGE_STALE_PR_NOTE,
+	SCANNER_PR_ACCESS_OK,
+	SCANNER_PR_CREATE,
+	SCANNER_PR_VIEW_ON_GITHUB,
+} from "@/constants/messages/en";
 import {
 	SCANNER_FORGE_COPIED,
 	SCANNER_FORGE_COPIED_LABEL,
@@ -165,6 +179,125 @@ describe("ScannerForgePanel", () => {
 		const failed: ScannerForgeRun = { ...RUN, status: "failed", error: "unknown category", summary: undefined };
 		renderPanel({ runs: [failed], selectedRun: failed, detail: undefined, check: undefined });
 		expect(screen.getByText("unknown category")).toBeInTheDocument();
+	});
+});
+
+describe("ScannerForgePanel pull requests", () => {
+	const BASE = "/api/scanners/scanner%3A1/forge/forge%3A1/pr";
+	const REPO = "anthropics/claude-agent-sdk-demos";
+	const PR: ScannerPullRequest = {
+		number: 42,
+		url: `https://github.com/${REPO}/pull/42`,
+		repo: REPO,
+		base: "main",
+		branch: "trustabl/pre-coding-skill",
+		path: ".claude/skills/trustabl-pre-coding/SKILL.md",
+		draft: false,
+		headSha: "3".repeat(40),
+		openedAt: "2026-11-10T12:00:00.000Z",
+	};
+	const DEFAULTS = {
+		baseBranch: "main",
+		branch: PR.branch,
+		path: PR.path,
+		title: "chore: add Trustabl pre-coding skill for claude_sdk and mcp",
+		body: "Adds a Trustabl Forge pre-coding skill.",
+	};
+	const STALE = { status: "stale" as const, message: "outdated", checkedAt: "2026-11-10T11:33:00.000Z" };
+	let routes: Record<string, (init?: RequestInit) => unknown>;
+	let calls: string[];
+
+	beforeEach(() => {
+		calls = [];
+		routes = {};
+		global.fetch = jest.fn(async (url: unknown, init?: RequestInit) => {
+			const key = `${(init?.method || "GET").toUpperCase()} ${String(url)}`;
+			calls.push(key);
+			const route = routes[key];
+			const body = route ? route(init) : { err: "not found" };
+			return { ok: Boolean(route), json: async () => body };
+		}) as unknown as typeof fetch;
+	});
+
+	it("a run without a pull request shows another run's open one instead of Create PR", async () => {
+		routes[`GET ${BASE}`] = () => ({
+			access: { status: "ok", message: SCANNER_PR_ACCESS_OK(REPO), defaultBranch: "main" },
+			defaults: DEFAULTS,
+			existing: { runId: "forge:0", pullRequest: PR, status: { state: "open", draft: false } },
+		});
+		renderPanel({ connectorId: "scanner:1" });
+		expect(await screen.findByText(SCANNER_FORGE_PR_CHIP(42, "open"))).toBeInTheDocument();
+		const opened = screen.getByRole("button", { name: SCANNER_FORGE_PR_OPENED_BUTTON });
+		expect(opened).toBeDisabled();
+		expect(opened.closest("[title]")).toHaveAttribute("title", SCANNER_FORGE_PR_EXISTS(42));
+		expect(screen.queryByRole("button", { name: SCANNER_FORGE_CREATE_PR })).not.toBeInTheDocument();
+		expect(
+			screen.queryByText(SCANNER_FORGE_PR_BANNER(42, REPO, PR.branch, "main", PR.path))
+		).not.toBeInTheDocument();
+	});
+
+	it("Create PR opens the dialog; after success shows the chip, banner and View on GitHub, and a disabled PR opened button", async () => {
+		let created = false;
+		let posted: unknown;
+		routes[`GET ${BASE}`] = () =>
+			created
+				? { pullRequest: PR, status: { state: "open", draft: false } }
+				: { access: { status: "ok", message: SCANNER_PR_ACCESS_OK(REPO), defaultBranch: "main" }, defaults: DEFAULTS };
+		routes[`POST ${BASE}`] = (init) => {
+			posted = JSON.parse(String(init?.body));
+			created = true;
+			return { pullRequest: PR };
+		};
+		renderPanel({ connectorId: "scanner:1" });
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_FORGE_CREATE_PR }));
+		const dialog = await screen.findByRole("dialog", { name: SCANNER_FORGE_PR_DIALOG_TITLE });
+		await waitFor(() => expect(screen.getByRole("button", { name: SCANNER_PR_CREATE })).toBeEnabled());
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_PR_CREATE }));
+		await waitFor(() => expect(dialog).not.toBeInTheDocument());
+		expect(posted).toEqual({ ...DEFAULTS, draft: false });
+		expect(await screen.findByText(SCANNER_FORGE_PR_CHIP(42, "open"))).toBeInTheDocument();
+		expect(screen.getByText(SCANNER_FORGE_PR_BANNER(42, REPO, PR.branch, "main", PR.path))).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: SCANNER_PR_VIEW_ON_GITHUB })).toHaveAttribute("href", PR.url);
+		expect(screen.getByRole("button", { name: SCANNER_FORGE_PR_OPENED_BUTTON })).toBeDisabled();
+		expect(screen.queryByRole("button", { name: SCANNER_FORGE_CREATE_PR })).not.toBeInTheDocument();
+	});
+
+	it("a stale run with an open PR offers Regenerate & update PR with the PR note, then selects the new run", async () => {
+		const next: ScannerForgeRun = { ...RUN, id: "forge:2", pullRequest: { ...PR, headSha: "4".repeat(40) } };
+		routes[`GET ${BASE}`] = () => ({ pullRequest: PR, status: { state: "open", draft: false } });
+		routes[`PUT ${BASE}`] = () => ({ run: next, pullRequest: next.pullRequest });
+		const withPr = { ...RUN, pullRequest: PR };
+		const props = renderPanel({
+			connectorId: "scanner:1",
+			runs: [withPr],
+			selectedRun: withPr,
+			detail: { ...DETAIL, pullRequest: PR },
+			check: STALE,
+			onPullRequestUpdated: jest.fn(),
+		});
+		const update = await screen.findByRole("button", { name: SCANNER_FORGE_REGENERATE_UPDATE_PR });
+		expect(screen.getByText(SCANNER_FORGE_STALE_PR_NOTE(42))).toBeInTheDocument();
+		fireEvent.click(update);
+		await waitFor(() => expect(props.onPullRequestUpdated).toHaveBeenCalledWith(next));
+		expect(calls).toContain(`PUT ${BASE}`);
+		expect(props.onRegenerate).not.toHaveBeenCalled();
+	});
+
+	it("a stale run with a merged PR shows plain Regenerate", async () => {
+		routes[`GET ${BASE}`] = () => ({ pullRequest: PR, status: { state: "merged", draft: false } });
+		const withPr = { ...RUN, pullRequest: PR };
+		renderPanel({
+			connectorId: "scanner:1",
+			runs: [withPr],
+			selectedRun: withPr,
+			detail: { ...DETAIL, pullRequest: PR },
+			check: STALE,
+		});
+		expect(await screen.findByText(SCANNER_FORGE_PR_CHIP(42, "merged"))).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: SCANNER_FORGE_REGENERATE_UPDATE_PR })).not.toBeInTheDocument();
+		expect(screen.queryByText(SCANNER_FORGE_STALE_PR_NOTE(42))).not.toBeInTheDocument();
+		expect(screen.getAllByRole("button", { name: SCANNER_FORGE_REGENERATE })).toHaveLength(2);
+		expect(screen.queryByText(SCANNER_FORGE_PR_BANNER(42, REPO, PR.branch, "main", PR.path))).not.toBeInTheDocument();
 	});
 });
 

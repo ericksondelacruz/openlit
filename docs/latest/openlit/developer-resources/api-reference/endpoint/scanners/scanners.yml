@@ -378,8 +378,217 @@ paths:
           description: Invalid run ID, run not found, or the run has no skill.
         '401':
           description: Unauthorized.
+  /api/scanners/{id}/forge/{runId}/pr:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Scanner connector ID (`scanner:<uuid>`).
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^forge:[A-Za-z0-9_-]+$'
+        description: Forge run ID (`forge:<uuid>`).
+      - name: x-openlit-organisation-id
+        in: header
+        required: false
+        schema:
+          type: string
+      - name: x-openlit-project-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: x-openlit-environment
+        in: header
+        required: true
+        schema:
+          type: string
+          example: production
+    get:
+      summary: Get a Forge pull request
+      description: |
+        Return the pull request opened from this run with its live state and checks, read from GitHub on
+        each call. When the run has none, return whether the connector's token can push (`access`) and the
+        suggested base branch, branch, path, title, and description (`defaults`).
+      operationId: getScannerForgePullRequest
+      responses:
+        '200':
+          description: The pull request and its status, or the token check and defaults.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerForgePullRequestInfo'
+        '400':
+          description: Invalid run ID, or run not found.
+        '401':
+          description: Unauthorized.
+    post:
+      summary: Open a Forge pull request
+      description: |
+        Branch from the head of `baseBranch`, commit the run's SKILL.md at `path`, and open a pull request.
+        Uses the connector's GitHub token. If a file exists at `path`, the commit replaces it.
+      operationId: createScannerForgePullRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [baseBranch, branch, path, title]
+              properties:
+                baseBranch:
+                  type: string
+                  example: main
+                branch:
+                  type: string
+                  description: New branch name. It must not exist yet.
+                  example: trustabl/pre-coding-skill
+                path:
+                  type: string
+                  description: Relative file path in the repository.
+                  example: .claude/skills/trustabl-pre-coding/SKILL.md
+                title:
+                  type: string
+                  description: Pull request title and commit message.
+                body:
+                  type: string
+                  description: Pull request description. Empty uses the default description.
+                draft:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: The pull request was opened.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pullRequest:
+                    $ref: '#/components/schemas/ScannerPullRequest'
+        '400':
+          description: Invalid JSON or input, no token, a token that cannot push, or a GitHub error.
+        '401':
+          description: Unauthorized.
+        '409':
+          description: The run has no skill or already has a pull request, one is being opened, another run's skill pull request for the repository is still open, the branch exists, or the base branch does not.
+    put:
+      summary: Regenerate and update a Forge pull request
+      description: |
+        Run Forge again with this run's parameters and commit the new SKILL.md to the open pull request's
+        branch. The pull request moves to the new run, which is returned. If Forge fails, nothing is pushed.
+      operationId: updateScannerForgePullRequest
+      responses:
+        '200':
+          description: The new run and the updated pull request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run:
+                    $ref: '#/components/schemas/ScannerForgeRun'
+                  pullRequest:
+                    $ref: '#/components/schemas/ScannerPullRequest'
+        '400':
+          description: Invalid run ID, no token, Forge failed, or a GitHub error.
+        '401':
+          description: Unauthorized.
+        '409':
+          description: The run has no open pull request, or an update is already running.
 components:
   schemas:
+    ScannerPullRequest:
+      type: object
+      properties:
+        number:
+          type: integer
+        url:
+          type: string
+        repo:
+          type: string
+          example: acme/agents
+        base:
+          type: string
+        branch:
+          type: string
+        path:
+          type: string
+        draft:
+          type: boolean
+        headSha:
+          type: string
+        openedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ScannerForgePullRequestInfo:
+      type: object
+      properties:
+        pullRequest:
+          $ref: '#/components/schemas/ScannerPullRequest'
+        status:
+          type: object
+          description: Read from GitHub on each call. Absent when GitHub could not be reached.
+          properties:
+            state:
+              type: string
+              enum: [open, merged, closed]
+            draft:
+              type: boolean
+            checks:
+              type: object
+              properties:
+                total:
+                  type: integer
+                passed:
+                  type: integer
+                failed:
+                  type: integer
+                pending:
+                  type: integer
+        access:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [ok, warning, blocked]
+            message:
+              type: string
+            defaultBranch:
+              type: string
+            private:
+              type: boolean
+        defaults:
+          type: object
+          properties:
+            baseBranch:
+              type: string
+            branch:
+              type: string
+            path:
+              type: string
+            title:
+              type: string
+            body:
+              type: string
+        existing:
+          type: object
+          description: Another run's skill pull request for this repository that is still open (or whose state GitHub could not report).
+          properties:
+            runId:
+              type: string
+            pullRequest:
+              $ref: '#/components/schemas/ScannerPullRequest'
+            status:
+              type: object
     ScannerForgeRun:
       type: object
       properties:
@@ -420,6 +629,8 @@ components:
         content:
           type: string
           description: Generated SKILL.md. Only returned by the single-run endpoint.
+        pullRequest:
+          $ref: '#/components/schemas/ScannerPullRequest'
     ScannerJob:
       type: object
       properties:
