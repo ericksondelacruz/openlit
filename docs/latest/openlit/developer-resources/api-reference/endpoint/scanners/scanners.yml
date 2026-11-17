@@ -322,6 +322,8 @@ paths:
           description: Invalid JSON or parameters, no key in Vault, no code location, or a run already in progress.
         '401':
           description: Unauthorized.
+        '409':
+          description: The finding's latest run has a pull request that is being opened or is still open.
   /api/scanners/{id}/enrich/{runId}:
     get:
       summary: Get an Enrich run
@@ -364,6 +366,76 @@ paths:
           description: Invalid run id, run not found, or still running.
         '401':
           description: Unauthorized.
+        '409':
+          description: The run opened a pull request, so it is kept.
+  /api/scanners/{id}/enrich/{runId}/pr:
+    get:
+      summary: Get an Enrich pull request
+      description: |
+        Return the pull request opened from a succeeded run with its live state and checks, read from
+        GitHub on each call. When the run has none, return whether the connector's token can push
+        (`access`) and the suggested branch, title, and base (`defaults`).
+      operationId: getScannerEnrichPullRequest
+      parameters:
+        - $ref: '#/components/parameters/ConnectorId'
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/OrganisationId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Environment'
+      responses:
+        '200':
+          $ref: '#/components/responses/EnrichPullRequestInfo'
+        '400':
+          description: Invalid run id, or the run was not found.
+        '401':
+          description: Unauthorized.
+    post:
+      summary: Open an Enrich pull request
+      description: |
+        Re-apply the reviewed diff to the file at the scanned commit, push it to a new branch, and open
+        a pull request against the base branch. Uses the connector's GitHub token.
+      operationId: createScannerEnrichPullRequest
+      parameters:
+        - $ref: '#/components/parameters/ConnectorId'
+        - $ref: '#/components/parameters/RunId'
+        - $ref: '#/components/parameters/OrganisationId'
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/Environment'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branch, title]
+              properties:
+                branch:
+                  type: string
+                  description: New branch name. It must not exist yet.
+                title:
+                  type: string
+                  description: Pull request title and commit message.
+                draft:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: The pull request was opened.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pullRequest:
+                    $ref: '#/components/schemas/ScannerPullRequest'
+        '400':
+          description: Invalid JSON or input, no token, a token that cannot push, or a GitHub error.
+        '401':
+          description: Unauthorized.
+        '409':
+          description: |
+            A pull request is already open or being opened for this run, the branch already exists, or
+            the file changed on GitHub since the scan so the diff no longer applies.
   /api/scanners/{id}/enrich/{runId}/cancel:
     post:
       summary: Cancel an Enrich run
@@ -427,7 +499,80 @@ components:
             properties:
               run:
                 $ref: '#/components/schemas/ScannerEnrichRun'
+    EnrichPullRequestInfo:
+      description: The run's pull request with its live status, or the token check and defaults when it has none.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              pullRequest:
+                $ref: '#/components/schemas/ScannerPullRequest'
+              status:
+                type: object
+                description: Read from GitHub on each call. Absent when GitHub could not be reached.
+                properties:
+                  state:
+                    type: string
+                    enum: [open, merged, closed]
+                  draft:
+                    type: boolean
+                  checks:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                      passed:
+                        type: integer
+                      failed:
+                        type: integer
+                      pending:
+                        type: integer
+              access:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, warning, blocked]
+                  message:
+                    type: string
+                  defaultBranch:
+                    type: string
+                  private:
+                    type: boolean
+              defaults:
+                type: object
+                properties:
+                  baseBranch:
+                    type: string
+                  branch:
+                    type: string
+                  title:
+                    type: string
   schemas:
+    ScannerPullRequest:
+      type: object
+      properties:
+        number:
+          type: integer
+        url:
+          type: string
+        repo:
+          type: string
+          example: acme/agents
+        base:
+          type: string
+        branch:
+          type: string
+        path:
+          type: string
+        draft:
+          type: boolean
+        headSha:
+          type: string
+        openedAt:
+          type: string
+          format: date-time
     ScannerEnrichRun:
       type: object
       properties:
@@ -485,6 +630,8 @@ components:
           type: boolean
         newFindings:
           type: integer
+        pullRequest:
+          $ref: '#/components/schemas/ScannerPullRequest'
         log:
           type: array
           items:

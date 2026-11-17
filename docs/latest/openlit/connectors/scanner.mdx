@@ -111,7 +111,7 @@ Enrich needs a code location on the finding and a provider key in [Vault](/lates
     Set one or two attempts. With **Re-check rule after enrich** on, OpenLIT runs the rule again after each attempt and retries while the finding is still detected.
   </Step>
   <Step title="Review the diff">
-    A run downloads the repository at the scanned commit, runs `trustabl enrich --apply --diff`, re-checks the rule, and shows the diff with the LLM's explanation. **Copy diff**, **Retry**, or **Discard** the result.
+    A run downloads the repository at the scanned commit, runs `trustabl enrich --apply --diff`, re-checks the rule, and shows the diff with the LLM's explanation. Copy the diff, **Retry**, **Discard**, or **Create pull request**.
   </Step>
 </Steps>
 
@@ -119,7 +119,22 @@ Enrich needs a code location on the finding and a provider key in [Vault](/lates
 Enrich sends the finding and the code around the flagged lines to the selected LLM provider.
 </Warning>
 
-Nothing is committed or pushed. The diff stays in OpenLIT until you discard it. One run per connector can be active at a time, and a run stops after 10 minutes. **Cancel** stops a running run.
+Nothing is committed or pushed until you create a pull request. The diff stays in OpenLIT until you discard it. One run per connector can be active at a time, and a run stops after 10 minutes. **Cancel** stops a running run.
+
+### Pull requests
+
+**Create pull request** opens a GitHub pull request with the reviewed diff. Edit the title and the new branch name, and choose **Open as draft**. OpenLIT re-applies the diff to the file at the scanned commit, pushes one commit to the new branch, and opens the pull request against the scanned branch.
+
+After that, the finding shows the pull request number and state, the panel shows the checks on its latest commit, and a link opens it on GitHub. The state and checks are read from GitHub each time you open the finding. A run with a pull request cannot be discarded, and **Enrich** stays disabled for the finding until its pull request is merged or closed. The finding closes when a later scan of the base branch no longer reports it.
+
+The connector's GitHub token now writes to the repository, so it needs more than read access:
+
+| Token type | Permissions |
+| --- | --- |
+| Classic | `repo` |
+| Fine-grained | **Contents: write** and **Pull requests: write**, plus **Checks: read** for the checks line |
+
+The form shows a warning when the token cannot push and disables **Create pull request**. If the file changed on GitHub after the scan, the diff no longer applies and the request is refused: scan again and re-run Enrich. Only GitHub repositories are supported.
 
 ## Coding agents and Otter
 
@@ -142,7 +157,9 @@ Authenticate with an OpenLIT API key and send organisation, project, and environ
 | `GET` | `/api/scanners/{id}/enrich?jobId=&alertNumber=` | Latest Enrich run for a finding. |
 | `GET` | `/api/scanners/{id}/enrich/{runId}` | One Enrich run with steps, log, and diff. |
 | `POST` | `/api/scanners/{id}/enrich/{runId}/cancel` | Cancel a running Enrich run. |
-| `DELETE` | `/api/scanners/{id}/enrich/{runId}` | Discard a finished Enrich run. |
+| `DELETE` | `/api/scanners/{id}/enrich/{runId}` | Discard a finished Enrich run. Refused once it has a pull request. |
+| `GET` | `/api/scanners/{id}/enrich/{runId}/pr` | The run's pull request with live state and checks, or the token check and defaults. |
+| `POST` | `/api/scanners/{id}/enrich/{runId}/pr` | Open a pull request from a succeeded run (`branch`, `title`, `draft`). |
 
 `POST /api/scanners/{id}/scan` can take several minutes (up to 300 seconds). A second scan is rejected while one is already running on the same connector.
 

@@ -21,11 +21,13 @@ import {
 	SCANNER_REPO_NOT_FOUND,
 	SCANNER_TARGET_INVALID,
 } from "@/constants/messages/en";
+import { scannerGithubApiBase } from "./github-pr";
 import { scannerCloneTarget } from "./target";
+
+export { scannerGithubApiBase };
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_GITHUB_API = "https://api.github.com";
 const WORKSPACE_PREFIX = "openlit-enrich-";
 const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024;
 const EXTRACT_TIMEOUT_MS = 2 * 60 * 1000;
@@ -38,12 +40,6 @@ export interface EnrichWorkspace {
 	commitSha: string;
 	ref: string;
 	durationMs: number;
-}
-
-/** GitHub API base. `OPENLIT_GITHUB_API_URL` exists for hermetic tests. */
-export function scannerGithubApiBase(): string {
-	const override = String(process.env.OPENLIT_GITHUB_API_URL || "").trim();
-	return /^https?:\/\/[^\s]+$/.test(override) ? override.replace(/\/+$/, "") : DEFAULT_GITHUB_API;
 }
 
 function githubHeaders(token: string | undefined, accept: string): Record<string, string> {

@@ -24,9 +24,11 @@ function capRun(run: ScannerEnrichRun): ScannerEnrichRun {
 export async function upsertScannerEnrichRun(instanceId: string, run: ScannerEnrichRun): Promise<void> {
 	await updateScannerMetadata(instanceId, (metadata) => {
 		const runs = Array.isArray(metadata.enrichRuns) ? (metadata.enrichRuns as ScannerEnrichRun[]) : [];
+		const next = [capRun(run), ...runs.filter((item) => item.id !== run.id)];
+		// A run is the only record of its pull request, so the cap never drops one.
 		return {
 			...metadata,
-			enrichRuns: [capRun(run), ...runs.filter((item) => item.id !== run.id)].slice(0, MAX_ENRICH_RUNS),
+			enrichRuns: next.filter((item, index) => index < MAX_ENRICH_RUNS || item.pullRequest),
 		};
 	});
 }

@@ -76,8 +76,18 @@ import {
 import { listScannerConnectors } from "@/lib/platform/connectors/scanner/crud";
 import { resolveScannerEnrichProviderKey } from "@/lib/platform/connectors/scanner/enrich-providers";
 import { probeTrustablRuntime } from "@/lib/platform/connectors/scanner/runtime";
-import type { ScannerEnrichRequest, ScannerFinding, ScannerJob } from "@/lib/platform/connectors/scanner/types";
+import type {
+	ScannerEnrichRequest,
+	ScannerEnrichRun,
+	ScannerFinding,
+	ScannerJob,
+} from "@/lib/platform/connectors/scanner/types";
+import { createScannerEnrichPr } from "@/lib/platform/connectors/scanner/enrich-pr";
+import { upsertScannerEnrichRun } from "@/lib/platform/connectors/scanner/enrich-runs";
+import { ScannerPrConflictError } from "@/lib/platform/connectors/scanner/github-pr";
 import {
+	SCANNER_PR_ALREADY_OPEN,
+	SCANNER_PR_IN_PROGRESS,
 	SCANNER_CONNECTOR_NOT_FOUND,
 	SCANNER_ENRICH_FINDING_NOT_FOUND,
 	SCANNER_ENRICH_KEY_MISSING,
@@ -259,6 +269,72 @@ describe("enrich run lifecycle", () => {
 		await settle();
 		await discardScannerEnrich(ID, run.id);
 		await expect(getScannerEnrichRun(ID, run.id)).rejects.toThrow(SCANNER_ENRICH_RUN_NOT_FOUND);
+	});
+
+	it("refuses to discard a run that opened a pull request", async () => {
+		const run = await startScannerEnrich(ID, input);
+		release();
+		await settle();
+		const finished = await getScannerEnrichRun(ID, run.id);
+		await upsertScannerEnrichRun(ID, { ...finished, pullRequest: { number: 43 } as ScannerEnrichRun["pullRequest"] });
+		const error = await discardScannerEnrich(ID, run.id).catch((err: unknown) => err);
+		expect(error).toBeInstanceOf(ScannerPrConflictError);
+		expect((error as Error).message).toBe(SCANNER_PR_ALREADY_OPEN);
+		await expect(getScannerEnrichRun(ID, run.id)).resolves.toMatchObject({ id: run.id });
+	});
+
+	it("refuses to discard a run while its pull request is being opened", async () => {
+		const run = await startScannerEnrich(ID, input);
+		release();
+		await settle();
+		const finished = await getScannerEnrichRun(ID, run.id);
+		await upsertScannerEnrichRun(ID, { ...finished, status: "succeeded", diff: "--- a/x\n+++ b/x\n", commitSha: "abc" });
+		let failGithub: (error: Error) => void = () => undefined;
+		global.fetch = jest.fn(
+			() => new Promise((_, reject) => (failGithub = reject))
+		) as unknown as typeof fetch;
+		const creating = createScannerEnrichPr(ID, run.id, { branch: "trustabl/x", title: "fix: x", draft: true });
+		await settle();
+		const error = await discardScannerEnrich(ID, run.id).catch((err: unknown) => err);
+		expect(error).toBeInstanceOf(ScannerPrConflictError);
+		expect((error as Error).message).toBe(SCANNER_PR_IN_PROGRESS);
+		failGithub(new Error("offline"));
+		await creating.catch(() => undefined);
+		await expect(getScannerEnrichRun(ID, run.id)).resolves.toMatchObject({ id: run.id });
+	});
+
+	it("refuses a new run for a finding whose pull request is open, and allows it once merged or closed", async () => {
+		const run = await startScannerEnrich(ID, input);
+		release();
+		await settle();
+		const finished = await getScannerEnrichRun(ID, run.id);
+		const pullRequest = { number: 43, headSha: "abc" } as ScannerEnrichRun["pullRequest"];
+		await upsertScannerEnrichRun(ID, { ...finished, pullRequest });
+		let pull: Record<string, unknown> = { state: "open" };
+		global.fetch = jest.fn(async (url: unknown) => {
+			const open = String(url).endsWith("/pulls/43");
+			return {
+				ok: open,
+				status: open ? 200 : 404,
+				headers: { get: () => null },
+				json: async () => (open ? pull : {}),
+				text: async () => "",
+			};
+		}) as unknown as typeof fetch;
+
+		const error = await startScannerEnrich(ID, input).catch((err: unknown) => err);
+		expect(error).toBeInstanceOf(ScannerPrConflictError);
+		expect((error as Error).message).toBe(SCANNER_PR_ALREADY_OPEN);
+		expect(mockEnrich).toHaveBeenCalledTimes(1);
+
+		for (const next of [{ state: "closed", merged_at: "2026-11-17T00:00:00Z" }, { state: "closed" }]) {
+			pull = next;
+			const rerun = await startScannerEnrich(ID, input);
+			expect(rerun.status).toBe("running");
+			await cancelScannerEnrich(ID, rerun.id);
+			await settle();
+			await upsertScannerEnrichRun(ID, { ...finished, pullRequest });
+		}
 	});
 
 	it("keeps runs out of the public connector metadata", async () => {

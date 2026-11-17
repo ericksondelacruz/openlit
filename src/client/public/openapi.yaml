@@ -1707,6 +1707,10 @@ paths:
           $ref: '#/components/responses/BadRequestError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          description: |
+            The finding's latest run has a pull request that is being opened or is still open.
+            Enrich it again once the pull request is merged or closed.
 
   /api/scanners/{id}/enrich/{runId}:
     get:
@@ -1760,6 +1764,88 @@ paths:
           $ref: '#/components/responses/BadRequestError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          description: The run opened a pull request, so it is kept.
+
+  /api/scanners/{id}/enrich/{runId}/pr:
+    get:
+      tags:
+        - Scanner
+      summary: Get an Enrich pull request
+      description: |
+        Return the pull request opened from a succeeded run with its live state and checks, read from
+        GitHub on each call. When the run has none, return whether the connector's token can push
+        (`access`) and the suggested branch, title, and base (`defaults`).
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OpenLitOrganisationId'
+        - $ref: '#/components/parameters/OpenLitProjectId'
+        - $ref: '#/components/parameters/OpenLitEnvironment'
+        - $ref: '#/components/parameters/ScannerConnectorId'
+        - $ref: '#/components/parameters/ScannerEnrichRunId'
+      responses:
+        '200':
+          description: The pull request and its status, or the token check and defaults.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScannerEnrichPullRequestInfo'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags:
+        - Scanner
+      summary: Open an Enrich pull request
+      description: |
+        Re-apply the reviewed diff to the file at the scanned commit, push it to a new branch, and open
+        a pull request against the base branch. Uses the connector's GitHub token, which needs write
+        access to the repository's contents and pull requests.
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/OpenLitOrganisationId'
+        - $ref: '#/components/parameters/OpenLitProjectId'
+        - $ref: '#/components/parameters/OpenLitEnvironment'
+        - $ref: '#/components/parameters/ScannerConnectorId'
+        - $ref: '#/components/parameters/ScannerEnrichRunId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branch, title]
+              properties:
+                branch:
+                  type: string
+                  description: New branch name. It must not exist yet.
+                title:
+                  type: string
+                  description: Pull request title and commit message.
+                draft:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          description: The pull request was opened.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pullRequest:
+                    $ref: '#/components/schemas/ScannerPullRequest'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          description: |
+            A pull request is already open or being opened for this run, the branch already exists, or
+            the file changed on GitHub since the scan so the diff no longer applies.
 
   /api/scanners/{id}/enrich/{runId}/cancel:
     post:
@@ -2551,6 +2637,8 @@ components:
           type: boolean
         newFindings:
           type: integer
+        pullRequest:
+          $ref: '#/components/schemas/ScannerPullRequest'
         log:
           type: array
           items:
@@ -2572,6 +2660,77 @@ components:
       properties:
         run:
           $ref: '#/components/schemas/ScannerEnrichRun'
+
+    ScannerPullRequest:
+      type: object
+      properties:
+        number:
+          type: integer
+        url:
+          type: string
+        repo:
+          type: string
+          example: acme/agents
+        base:
+          type: string
+        branch:
+          type: string
+        path:
+          type: string
+        draft:
+          type: boolean
+        headSha:
+          type: string
+        openedAt:
+          type: string
+          format: date-time
+
+    ScannerEnrichPullRequestInfo:
+      type: object
+      properties:
+        pullRequest:
+          $ref: '#/components/schemas/ScannerPullRequest'
+        status:
+          type: object
+          description: Read from GitHub on each call. Absent when GitHub could not be reached.
+          properties:
+            state:
+              type: string
+              enum: [open, merged, closed]
+            draft:
+              type: boolean
+            checks:
+              type: object
+              properties:
+                total:
+                  type: integer
+                passed:
+                  type: integer
+                failed:
+                  type: integer
+                pending:
+                  type: integer
+        access:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [ok, warning, blocked]
+            message:
+              type: string
+            defaultBranch:
+              type: string
+            private:
+              type: boolean
+        defaults:
+          type: object
+          properties:
+            baseBranch:
+              type: string
+            branch:
+              type: string
+            title:
+              type: string
 
     ScannerEnrichProvidersResponse:
       type: object

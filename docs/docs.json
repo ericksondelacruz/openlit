@@ -340,7 +340,9 @@
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich",
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-run",
                       "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-cancel",
-                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-discard"
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-discard",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-pr",
+                      "latest/openlit/developer-resources/api-reference/endpoint/scanners/enrich-pr-create"
                     ]
                   }
                 ]

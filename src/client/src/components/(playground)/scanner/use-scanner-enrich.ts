@@ -26,7 +26,7 @@ function isTransient(error: unknown): boolean {
 	return !(error instanceof EnrichRequestError) || error.status >= 500;
 }
 
-async function requestJson<T>(url: string, fallback: string, init: RequestInit = {}): Promise<T> {
+export async function requestJson<T>(url: string, fallback: string, init: RequestInit = {}): Promise<T> {
 	const response = await fetch(url, {
 		...init,
 		headers: getRequestHeaders(init.body ? { "Content-Type": "application/json" } : undefined),
