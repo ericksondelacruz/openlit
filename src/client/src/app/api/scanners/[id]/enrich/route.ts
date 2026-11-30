@@ -11,6 +11,7 @@ import {
 	isScannerEnrichAlertNumber,
 	parseScannerEnrichInput,
 } from "@/lib/platform/connectors/scanner/enrich-params";
+import { ScannerPrConflictError } from "@/lib/platform/connectors/scanner/github-pr";
 import { isScannerJobId } from "@/lib/platform/connectors/scanner/job-findings";
 import {
 	SCANNER_ENRICH_FAILED,
@@ -46,11 +47,12 @@ async function POSTHandler(request: NextRequest, { params }: { params: { id: str
 	} catch {
 		return Response.json({ err: SCANNER_INVALID_JSON }, { status: 400 });
 	}
-	const [err, run] = await asaw(
-		(async () => startScannerEnrich(params.id, parseScannerEnrichInput(body)))()
-	);
-	if (err) return errorResponse(err, SCANNER_ENRICH_FAILED);
-	return Response.json({ run });
+	// Not `asaw`: it stringifies errors, and an open pull request on the finding answers 409.
+	try {
+		return Response.json({ run: await startScannerEnrich(params.id, parseScannerEnrichInput(body)) });
+	} catch (error) {
+		return errorResponse(error, SCANNER_ENRICH_FAILED, error instanceof ScannerPrConflictError ? 409 : 400);
+	}
 }
 
 export const GET = withScannerAccess("read", GETHandler);

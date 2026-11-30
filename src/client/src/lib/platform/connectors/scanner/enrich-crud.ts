@@ -18,8 +18,12 @@ import {
 	SCANNER_ENRICH_RUNNING,
 	SCANNER_ENRICH_TIMED_OUT,
 	SCANNER_JOB_NOT_FOUND,
+	SCANNER_PR_ALREADY_OPEN,
+	SCANNER_PR_IN_PROGRESS,
 	SCANNER_RUNTIME_NOT_INSTALLED,
 } from "@/constants/messages/en";
+import { ScannerPrConflictError } from "./github-pr";
+import { assertScannerEnrichRerunAllowed, isScannerEnrichPrOpening } from "./enrich-pr";
 import { resolveSourceSecret } from "../datasource/http/secret";
 import { getScannerConnector, getScannerRuntime } from "./crud";
 import { ENRICH_RUN_TIMEOUT_MS } from "./enrich-params";
@@ -89,6 +93,10 @@ export async function startScannerEnrich(
 	// Reserve the connector before the first await so a concurrent start is refused.
 	startingConnectors.add(row.id);
 	try {
+		const previous = enrichRunsFromMetadata(row.metadata || "{}").find(
+			(run) => run.jobId === input.jobId && run.alertNumber === input.alertNumber
+		);
+		await assertScannerEnrichRerunAllowed(row, previous);
 		return await launchScannerEnrich(row, adapter, job, finding, input);
 	} finally {
 		startingConnectors.delete(row.id);
@@ -235,6 +243,9 @@ export async function cancelScannerEnrich(id: string, runId: string): Promise<Sc
 export async function discardScannerEnrich(id: string, runId: string): Promise<{ ok: true }> {
 	const { row, run } = await findRun(id, runId);
 	if (activeRuns.has(run.id)) throw new Error(SCANNER_ENRICH_RUNNING);
+	// The run is the only record of its pull request.
+	if (isScannerEnrichPrOpening(run.id)) throw new ScannerPrConflictError(SCANNER_PR_IN_PROGRESS);
+	if (run.pullRequest) throw new ScannerPrConflictError(SCANNER_PR_ALREADY_OPEN);
 	await removeScannerEnrichRun(row.id, run.id);
 	return { ok: true };
 }

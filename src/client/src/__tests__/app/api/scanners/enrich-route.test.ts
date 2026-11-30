@@ -32,7 +32,9 @@ import {
 	listScannerEnrichProvidersFor,
 	startScannerEnrich,
 } from "@/lib/platform/connectors/scanner/enrich-crud";
+import { ScannerPrConflictError } from "@/lib/platform/connectors/scanner/github-pr";
 import {
+	SCANNER_PR_ALREADY_OPEN,
 	SCANNER_ENRICH_FINDING_INVALID,
 	SCANNER_ENRICH_PROVIDER_INVALID,
 	SCANNER_ENRICH_RUN_ID_INVALID,
@@ -142,6 +144,16 @@ describe("POST /api/scanners/[id]/enrich", () => {
 		expect(response.status).toBe(400);
 		await expect(response.json()).resolves.toBe(SCANNER_ENRICH_RUNNING);
 	});
+
+	it("refuses a new run while the finding's pull request is open with 409", async () => {
+		(startScannerEnrich as jest.Mock).mockRejectedValue(new ScannerPrConflictError(SCANNER_PR_ALREADY_OPEN));
+		const response = await POST(
+			makePostRequest({ jobId: JOB_ID, alertNumber: 2, provider: "anthropic" }),
+			{ params: { id: ID } }
+		);
+		expect(response.status).toBe(409);
+		await expect(response.json()).resolves.toBe(SCANNER_PR_ALREADY_OPEN);
+	});
 });
 
 describe("GET /api/scanners/[id]/enrich", () => {
@@ -202,6 +214,13 @@ describe("/api/scanners/[id]/enrich/[runId]", () => {
 		expect(response.status).toBe(200);
 		await expect(response.json()).resolves.toEqual({ run });
 		expect(getScannerEnrichRun).toHaveBeenCalledWith(ID, RUN_ID);
+	});
+
+	it("refuses to discard a run with a pull request with 409", async () => {
+		(discardScannerEnrich as jest.Mock).mockRejectedValue(new ScannerPrConflictError(SCANNER_PR_ALREADY_OPEN));
+		const response = await DELETE(makeGetRequest(), { params: { id: ID, runId: RUN_ID } });
+		expect(response.status).toBe(409);
+		await expect(response.json()).resolves.toBe(SCANNER_PR_ALREADY_OPEN);
 	});
 
 	it("discards a run", async () => {

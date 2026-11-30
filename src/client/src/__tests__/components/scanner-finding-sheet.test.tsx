@@ -15,6 +15,21 @@ import {
 	SCANNER_ENRICH_RUN_NOT_FOUND,
 	SCANNER_ENRICH_RUNNING,
 	SCANNER_ENRICH_RUNNING_TITLE,
+	SCANNER_ENRICH_APPLIED_IN_PR,
+	SCANNER_ENRICH_PR_CHECKS,
+	SCANNER_ENRICH_PR_CHIP,
+	SCANNER_ENRICH_PR_CLOSES,
+	SCANNER_ENRICH_PR_OPENED,
+	SCANNER_ENRICH_PR_ROW_VALUE,
+	SCANNER_ENRICH_RETRY,
+	SCANNER_PR_ACCESS_NO_TOKEN,
+	SCANNER_PR_ALREADY_OPEN,
+	SCANNER_PR_BRANCH_EXISTS,
+	SCANNER_PR_BRANCH_LABEL,
+	SCANNER_PR_CREATE,
+	SCANNER_PR_DRAFT_LABEL,
+	SCANNER_PR_TITLE_LABEL,
+	SCANNER_PR_VIEW_ON_GITHUB,
 } from "@/constants/messages/en";
 
 const mockToast = { success: jest.fn(), error: jest.fn() };
@@ -254,5 +269,136 @@ describe("ScannerFindingSheet suggested fix actions", () => {
 		fireEvent.click(await screen.findByRole("button", { name: SCANNER_ENRICH_DISCARD }));
 		await waitFor(() => expect(deleted).toBe(true));
 		await waitFor(() => expect(screen.queryByRole("button", { name: SCANNER_ENRICH_DISCARD })).not.toBeInTheDocument());
+	});
+});
+
+describe("ScannerFindingSheet enrich pull request", () => {
+	const DIFF = [
+		"--- a/agent/agent.py",
+		"+++ b/agent/agent.py",
+		"@@ -4,3 +4,3 @@",
+		'     "data-analyst": AgentDefinition(',
+		'-        tools=["Glob", "Read", "Bash", "Write"],',
+		'+        tools=["Glob", "Read", "Write"],',
+		"",
+	].join("\n");
+	const PR_URL = `${BASE}/enrich%3Aabc/pr`;
+	const BRANCH = "trustabl/enrich-csdk-101-agent-py-4";
+	const pullRequest = {
+		number: 43,
+		url: "https://github.com/acme/agents/pull/43",
+		repo: "acme/agents",
+		base: "main",
+		branch: BRANCH,
+		path: "agent/agent.py",
+		draft: true,
+		headSha: "3".repeat(40),
+		openedAt: "2026-11-17T00:00:00.000Z",
+	};
+	const succeeded = (overrides: Partial<ScannerEnrichRun> = {}) =>
+		run({
+			status: "succeeded",
+			diff: DIFF,
+			resolved: true,
+			newFindings: 0,
+			explanation: "Removed Bash.",
+			steps: [],
+			...overrides,
+		});
+	const defaults = { baseBranch: "main", branch: BRANCH, title: "fix(agent): Remove Bash from the data-analyst tools" };
+
+	it("X05: prefills the title and branch, drafts by default, and offers Discard, Retry and Create pull request", async () => {
+		routes[`GET ${BASE}`] = () => ({ run: succeeded() });
+		routes[`GET ${PR_URL}`] = () => ({ access: { status: "ok", message: "can push" }, defaults });
+		renderSheet();
+		expect(await screen.findByDisplayValue(defaults.title)).toBe(screen.getByLabelText(SCANNER_PR_TITLE_LABEL));
+		expect(screen.getByLabelText(SCANNER_PR_BRANCH_LABEL)).toHaveValue(BRANCH);
+		expect(screen.getByRole("switch", { name: SCANNER_PR_DRAFT_LABEL })).toBeChecked();
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH_DISCARD })).toBeEnabled();
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH_RETRY })).toBeEnabled();
+		expect(screen.getByRole("button", { name: SCANNER_PR_CREATE })).toBeEnabled();
+	});
+
+	it("X05 → X06: creates the pull request and shows the banner, chip, row and checks", async () => {
+		let posted: unknown;
+		let created = false;
+		routes[`GET ${BASE}`] = () => ({ run: succeeded() });
+		routes[`GET ${PR_URL}`] = () =>
+			created
+				? { pullRequest, status: { state: "open", draft: true, checks: { total: 2, passed: 2, failed: 0, pending: 0 } } }
+				: { access: { status: "ok", message: "can push" }, defaults };
+		routes[`POST ${PR_URL}`] = (_url, init) => {
+			posted = JSON.parse(String(init.body));
+			created = true;
+			return { pullRequest };
+		};
+		renderSheet();
+		fireEvent.change(await screen.findByDisplayValue(defaults.title), { target: { value: "fix: drop Bash" } });
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_PR_CREATE }));
+		expect(await screen.findByText(SCANNER_ENRICH_PR_OPENED(43, BRANCH, "main"))).toBeInTheDocument();
+		expect(posted).toEqual({ branch: BRANCH, title: "fix: drop Bash", draft: true });
+		expect(screen.getByRole("link", { name: SCANNER_PR_VIEW_ON_GITHUB })).toHaveAttribute("href", pullRequest.url);
+		expect(screen.getByText(SCANNER_ENRICH_APPLIED_IN_PR(43))).toBeInTheDocument();
+		expect(await screen.findByText(SCANNER_ENRICH_PR_CHECKS(2, 2), { exact: false })).toBeInTheDocument();
+		expect(screen.getByText(SCANNER_ENRICH_PR_CHIP(43, "open"))).toBeInTheDocument();
+		expect(screen.getByText(SCANNER_ENRICH_PR_ROW_VALUE(43, BRANCH, "open"))).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: SCANNER_ENRICH_DISCARD })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: SCANNER_ENRICH_RETRY })).not.toBeInTheDocument();
+	});
+
+	it("X05: a blocked token shows why and disables Create pull request", async () => {
+		routes[`GET ${BASE}`] = () => ({ run: succeeded() });
+		routes[`GET ${PR_URL}`] = () => ({ access: { status: "blocked", message: SCANNER_PR_ACCESS_NO_TOKEN }, defaults });
+		renderSheet();
+		expect(await screen.findByText(SCANNER_PR_ACCESS_NO_TOKEN)).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: SCANNER_PR_CREATE })).toBeDisabled();
+	});
+
+	it("X05: a refused request shows its message inline and keeps the form", async () => {
+		routes[`GET ${BASE}`] = () => ({ run: succeeded() });
+		routes[`GET ${PR_URL}`] = () => ({ access: { status: "ok", message: "can push" }, defaults });
+		routes[`POST ${PR_URL}`] = () => new Error(SCANNER_PR_BRANCH_EXISTS(BRANCH));
+		renderSheet();
+		await screen.findByDisplayValue(defaults.title);
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_PR_CREATE }));
+		expect(await screen.findByText(SCANNER_PR_BRANCH_EXISTS(BRANCH))).toBeInTheDocument();
+		expect(screen.getByLabelText(SCANNER_PR_BRANCH_LABEL)).toHaveValue(BRANCH);
+		expect(screen.getByRole("button", { name: SCANNER_PR_CREATE })).toBeEnabled();
+	});
+
+	it("X06: a stored pull request shows without a checks line when checks are unknown", async () => {
+		routes[`GET ${BASE}`] = () => ({ run: succeeded({ pullRequest }) });
+		routes[`GET ${PR_URL}`] = () => ({ pullRequest, status: { state: "merged", draft: false } });
+		renderSheet();
+		expect(await screen.findByText(SCANNER_ENRICH_PR_CHIP(43, "merged"))).toBeInTheDocument();
+		expect(screen.getByText(SCANNER_ENRICH_APPLIED_IN_PR(43))).toBeInTheDocument();
+		expect(screen.getByText(SCANNER_ENRICH_PR_CLOSES("main"))).toBeInTheDocument();
+		expect(screen.queryByText(/Checks:/)).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeEnabled();
+	});
+
+	it("X05: Discard and Retry are disabled while the pull request is being created", async () => {
+		let respond: (body: unknown) => void = () => undefined;
+		routes[`GET ${BASE}`] = () => ({ run: succeeded() });
+		routes[`GET ${PR_URL}`] = () => ({ access: { status: "ok", message: "can push" }, defaults });
+		routes[`POST ${PR_URL}`] = () => new Promise((resolve) => (respond = resolve));
+		renderSheet();
+		await screen.findByDisplayValue(defaults.title);
+		fireEvent.click(screen.getByRole("button", { name: SCANNER_PR_CREATE }));
+		await waitFor(() => expect(screen.getByRole("button", { name: SCANNER_ENRICH_DISCARD })).toBeDisabled());
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH_RETRY })).toBeDisabled();
+		expect(screen.getByRole("button", { name: SCANNER_ENRICH })).toBeDisabled();
+		respond({ pullRequest });
+		expect(await screen.findByText(SCANNER_ENRICH_APPLIED_IN_PR(43))).toBeInTheDocument();
+	});
+
+	it("X06: Enrich is disabled while the finding's pull request is open", async () => {
+		routes[`GET ${BASE}`] = () => ({ run: succeeded({ pullRequest }) });
+		routes[`GET ${PR_URL}`] = () => ({ pullRequest, status: { state: "open", draft: true } });
+		renderSheet();
+		expect(await screen.findByText(SCANNER_ENRICH_PR_CHIP(43, "open"))).toBeInTheDocument();
+		const button = screen.getByRole("button", { name: SCANNER_ENRICH });
+		expect(button).toBeDisabled();
+		expect(button.closest("[title]")).toHaveAttribute("title", SCANNER_PR_ALREADY_OPEN);
 	});
 });

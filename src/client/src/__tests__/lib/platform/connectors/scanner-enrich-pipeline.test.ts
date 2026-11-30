@@ -25,6 +25,7 @@ import type {
 	ScannerEnrichRun,
 	ScannerFinding,
 } from "@/lib/platform/connectors/scanner/types";
+import { unifiedLineDiff } from "@/lib/platform/connectors/scanner/enrich-result";
 import {
 	SCANNER_ENRICH_APPLIED_BY_OPENLIT,
 	SCANNER_ENRICH_NOT_DETECTED,
@@ -136,6 +137,8 @@ function fakeTrustabl(input: ScannerProcessRunInput) {
 	}
 	writeFileSync(`${file}.trustabl.bak`, readFileSync(file));
 	if (mode === "fix") writeFileSync(file, readFileSync(file, "utf8").replace('"Bash", ', ""));
+	// An applied edit that leaves the finding in place.
+	if (mode === "noop") writeFileSync(file, readFileSync(file, "utf8").replace("renders charts", "renders the charts"));
 	return Promise.resolve({
 		exitCode: 0,
 		stdout: JSON.stringify(APPLIED),
@@ -186,6 +189,12 @@ afterEach(() => {
 const run = (req: ScannerEnrichRequest) => runTrustablEnrich(req, { bin: "/opt/trustabl" });
 
 describe("runTrustablEnrich", () => {
+	it("stores OpenLIT's diff of the real file even when the CLI printed its own", async () => {
+		const result = await run(request());
+		expect(APPLIED.findings[0].diff).not.toBe(result.diff);
+		expect(result.diff).toBe(unifiedLineDiff("agent/agent.py", ORIGINAL, ORIGINAL.replace('"Bash", ', "")));
+	});
+
 	it("enriches, re-checks and returns the diff", async () => {
 		const req = request();
 		const result = await run(req);

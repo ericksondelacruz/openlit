@@ -263,11 +263,16 @@ export async function runTrustablEnrich(
 			}
 			const fallback = declinedFixContent(output, original.toString("utf8"), row);
 			if (fallback !== null) {
-				const path = String(row.file_path);
 				await writeFile(file, fallback);
 				output.applied = true;
-				output.diff = unifiedLineDiff(path, original.toString("utf8"), fallback);
-				log(SCANNER_ENRICH_APPLIED_BY_OPENLIT(location(path, output.lineStart, output.lineEnd)));
+				log(
+					SCANNER_ENRICH_APPLIED_BY_OPENLIT(location(String(row.file_path), output.lineStart, output.lineEnd))
+				);
+			}
+			if (output.applied) {
+				// Our own diff of the real bytes: it is what the user reviews and what a PR re-applies.
+				const patched = (await readFile(file)).toString("utf8");
+				output.diff = unifiedLineDiff(String(row.file_path), original.toString("utf8"), patched);
 			}
 			if (!output.applied || !output.diff) {
 				failure = new EnrichFailure("not-applied", SCANNER_ENRICH_NOT_APPLIED);

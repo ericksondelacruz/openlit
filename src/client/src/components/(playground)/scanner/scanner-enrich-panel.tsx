@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
 	AlertCircle,
 	Ban,
@@ -8,7 +8,9 @@ import {
 	Circle,
 	Clock,
 	Copy,
+	ExternalLink,
 	FileDiff,
+	GitPullRequest,
 	Loader2,
 	RotateCcw,
 	ShieldCheck,
@@ -16,13 +18,18 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import getMessage from "@/constants/messages";
+import type { ScannerPullRequest } from "@/lib/platform/connectors/scanner/github-pr";
 import type {
 	ScannerEnrichRun,
 	ScannerEnrichStep,
 	ScannerFinding,
 } from "@/lib/platform/connectors/scanner/types";
 import ScannerEnrichDiff from "./scanner-enrich-diff";
+import type { ScannerEnrichPrState } from "./use-scanner-enrich-pr";
 
 function formatDuration(ms?: number): string {
 	if (ms == null || ms < 0) return "";
@@ -140,6 +147,116 @@ async function copyText(text: string, success: string) {
 	}
 }
 
+function PrBanner({ pullRequest }: { pullRequest: ScannerPullRequest }) {
+	const messages = getMessage();
+	return (
+		<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-800 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-200">
+			<span className="inline-flex min-w-0 items-center gap-1.5">
+				<GitPullRequest className="h-3.5 w-3.5 shrink-0" />
+				<span className="break-all">
+					{messages.SCANNER_ENRICH_PR_OPENED(pullRequest.number, pullRequest.branch, pullRequest.base)}
+				</span>
+			</span>
+			<a
+				href={pullRequest.url}
+				target="_blank"
+				rel="noreferrer"
+				className="inline-flex shrink-0 items-center gap-1 font-medium underline underline-offset-2"
+			>
+				{messages.SCANNER_PR_VIEW_ON_GITHUB}
+				<ExternalLink className="h-3 w-3" />
+			</a>
+		</div>
+	);
+}
+
+function PrForm({
+	pr,
+	busy,
+	actions,
+}: {
+	pr: ScannerEnrichPrState;
+	busy?: boolean;
+	actions: ReactNode;
+}) {
+	const messages = getMessage();
+	const defaults = pr.info?.defaults;
+	const access = pr.info?.access;
+	const [title, setTitle] = useState("");
+	const [branch, setBranch] = useState("");
+	const [draft, setDraft] = useState(true);
+
+	useEffect(() => {
+		if (!defaults) return;
+		setTitle(defaults.title);
+		setBranch(defaults.branch);
+	}, [defaults]);
+
+	const canCreate =
+		Boolean(pr.info) && access?.status !== "blocked" && Boolean(title.trim()) && Boolean(branch.trim());
+
+	return (
+		<div className="mt-3 space-y-3">
+			<div className="grid gap-3 sm:grid-cols-2">
+				<div className="min-w-0">
+					<Label htmlFor="scanner-enrich-pr-title" className="text-xs">
+						{messages.SCANNER_PR_TITLE_LABEL}
+					</Label>
+					<Input
+						id="scanner-enrich-pr-title"
+						className="mt-1 h-8 text-xs"
+						value={title}
+						onChange={(event) => setTitle(event.target.value)}
+					/>
+				</div>
+				<div className="min-w-0">
+					<Label htmlFor="scanner-enrich-pr-branch" className="text-xs">
+						{messages.SCANNER_PR_BRANCH_LABEL}
+					</Label>
+					<Input
+						id="scanner-enrich-pr-branch"
+						className="mt-1 h-8 font-mono text-xs"
+						value={branch}
+						onChange={(event) => setBranch(event.target.value)}
+					/>
+				</div>
+			</div>
+			{access && access.status !== "ok" ? (
+				<p
+					className={`text-xs leading-5 ${access.status === "blocked" ? "text-rose-700 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}
+				>
+					{access.message}
+				</p>
+			) : null}
+			{pr.error ? (
+				<p role="alert" className="break-words text-xs leading-5 text-rose-700 dark:text-rose-300">
+					{pr.error}
+				</p>
+			) : null}
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div className="flex items-center gap-2">
+					<Switch id="scanner-enrich-pr-draft" checked={draft} onCheckedChange={setDraft} />
+					<Label htmlFor="scanner-enrich-pr-draft" className="text-xs">
+						{messages.SCANNER_PR_DRAFT_LABEL}
+					</Label>
+				</div>
+				<div className="flex flex-wrap justify-end gap-2">
+					{actions}
+					<Button
+						size="sm"
+						className="h-8 gap-1.5"
+						disabled={!canCreate || pr.creating || busy}
+						onClick={() => void pr.create({ branch: branch.trim(), title: title.trim(), draft })}
+					>
+						{pr.creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <GitPullRequest className="h-3.5 w-3.5" />}
+						{messages.SCANNER_PR_CREATE}
+					</Button>
+				</div>
+			</div>
+		</div>
+	);
+}
+
 const PANEL_TONE: Record<ScannerEnrichRun["status"], string> = {
 	running: "border-sky-200 dark:border-sky-900",
 	succeeded: "border-emerald-200 dark:border-emerald-900",
@@ -154,6 +271,7 @@ export default function ScannerEnrichPanel({
 	onCancel,
 	onDiscard,
 	onRetry,
+	pr,
 }: {
 	run: ScannerEnrichRun;
 	finding: ScannerFinding;
@@ -161,6 +279,8 @@ export default function ScannerEnrichPanel({
 	onCancel: () => void;
 	onDiscard: () => void;
 	onRetry: () => void;
+	/** Pull request state; without it the review offers only Discard and Retry. */
+	pr?: ScannerEnrichPrState;
 }) {
 	const messages = getMessage();
 	const running = run.status === "running";
@@ -173,9 +293,13 @@ export default function ScannerEnrichPanel({
 	// The title already states a failed re-check; the LLM's account of its edit says why.
 	const failureBody =
 		run.failure === "still-detected" && run.explanation ? run.explanation : run.error;
+	const pullRequest = pr?.info?.pullRequest || run.pullRequest;
+	const checks = pr?.info?.status?.checks;
 
+	// Discarding or retrying while a pull request is being opened would orphan it.
+	const locked = busy || pr?.creating;
 	const discardButton = (
-		<Button variant="ghost" size="sm" className="h-8" disabled={busy} onClick={onDiscard}>
+		<Button variant="ghost" size="sm" className="h-8" disabled={locked} onClick={onDiscard}>
 			{messages.SCANNER_ENRICH_DISCARD}
 		</Button>
 	);
@@ -184,7 +308,7 @@ export default function ScannerEnrichPanel({
 			variant={primary ? "default" : "outline"}
 			size="sm"
 			className="h-8 gap-1.5"
-			disabled={busy}
+			disabled={locked}
 			onClick={onRetry}
 		>
 			<RotateCcw className="h-3.5 w-3.5" />
@@ -220,10 +344,13 @@ export default function ScannerEnrichPanel({
 
 			{run.status === "succeeded" ? (
 				<>
+					{pullRequest ? <PrBanner pullRequest={pullRequest} /> : null}
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 						<FileDiff className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
 						<h3 className="text-xs font-semibold text-stone-950 dark:text-stone-50">
-							{messages.SCANNER_ENRICH_REVIEW_TITLE}
+							{pullRequest
+								? messages.SCANNER_ENRICH_APPLIED_IN_PR(pullRequest.number)
+								: messages.SCANNER_ENRICH_REVIEW_TITLE}
 						</h3>
 						<span className="text-[11px] text-stone-500 dark:text-stone-400">
 							{messages.SCANNER_ENRICH_REVIEW_META(model, formatDuration(run.durationMs))}
@@ -247,22 +374,50 @@ export default function ScannerEnrichPanel({
 					) : null}
 					{run.diff ? (
 						<div className="mt-3">
-							<ScannerEnrichDiff diff={run.diff} path={path} />
+							<ScannerEnrichDiff
+								diff={run.diff}
+								path={path}
+								actions={
+									<Button
+										variant="ghost"
+										size="sm"
+										className="h-6 w-6 p-0"
+										aria-label={messages.SCANNER_ENRICH_COPY_DIFF}
+										title={messages.SCANNER_ENRICH_COPY_DIFF}
+										onClick={() => void copyText(run.diff || "", messages.SCANNER_ENRICH_DIFF_COPIED)}
+									>
+										<Copy className="h-3.5 w-3.5" />
+									</Button>
+								}
+							/>
 						</div>
 					) : null}
-					<div className="mt-3 flex flex-wrap justify-end gap-2">
-						{discardButton}
-						{retryButton(false)}
-						<Button
-							size="sm"
-							className="h-8 gap-1.5"
-							disabled={!run.diff}
-							onClick={() => void copyText(run.diff || "", messages.SCANNER_ENRICH_DIFF_COPIED)}
-						>
-							<Copy className="h-3.5 w-3.5" />
-							{messages.SCANNER_ENRICH_COPY_DIFF}
-						</Button>
-					</div>
+					{pullRequest ? (
+						<p className="mt-3 text-[11px] leading-5 text-stone-500 dark:text-stone-400">
+							{[
+								checks ? messages.SCANNER_ENRICH_PR_CHECKS(checks.passed, checks.total) : "",
+								messages.SCANNER_ENRICH_PR_CLOSES(pullRequest.base),
+							]
+								.filter(Boolean)
+								.join(" · ")}
+						</p>
+					) : pr ? (
+						<PrForm
+							pr={pr}
+							busy={busy}
+							actions={
+								<>
+									{discardButton}
+									{retryButton(false)}
+								</>
+							}
+						/>
+					) : (
+						<div className="mt-3 flex flex-wrap justify-end gap-2">
+							{discardButton}
+							{retryButton(false)}
+						</div>
+					)}
 				</>
 			) : null}
 

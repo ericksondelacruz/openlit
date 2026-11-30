@@ -1,0 +1,12 @@
+---
+title: 'Open Enrich pull request'
+openapi: 'POST /api/scanners/{id}/enrich/{runId}/pr'
+---
+
+Open a pull request with the reviewed diff of a succeeded Enrich run. OpenLIT re-applies the diff to the file at the scanned commit, pushes it to a new branch, and opens the pull request against the base branch.
+
+The request returns `409` when the run already has a pull request, the branch already exists, or the file changed on GitHub since the scan. In the last case, scan again and re-run Enrich.
+
+A run with a pull request can no longer be discarded.
+
+See [Scanner connectors](/latest/openlit/connectors/scanner#pull-requests) for the token it needs.

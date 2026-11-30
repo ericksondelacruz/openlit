@@ -10,6 +10,7 @@
 import type { ConnectorHealthResult, ConnectorRuntime } from "../types";
 import type { AuthStyle, FieldDef } from "../datasource/types";
 import type { ScannerCliSchema } from "./cli-schema";
+import type { ScannerPullRequest } from "./github-pr";
 
 export interface ScannerCapabilities {
 	install: boolean;
@@ -206,6 +207,8 @@ export interface ScannerEnrichRun {
 	startedAt: string;
 	finishedAt?: string;
 	durationMs?: number;
+	/** Pull request opened from this run's reviewed diff. */
+	pullRequest?: ScannerPullRequest;
 }
 
 /** What the crud layer hands an adapter for one Enrich run. */

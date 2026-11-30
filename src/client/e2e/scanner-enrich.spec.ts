@@ -7,6 +7,8 @@ const SCREENSHOTS = process.env.E2E_SCREENSHOTS_DIR;
 const TARGET = "https://github.com/anthropics/claude-agent-sdk-demos";
 const FINDING = "Claude subagent is granted the Bash tool";
 const REMOVED_LINE = '-        tools=["Glob", "Read", "Bash", "Write"],';
+/** Fake GitHub API (e2e/fixtures/github.js). */
+const GITHUB = `http://localhost:${process.env.E2E_GITHUB_PORT || 3012}`;
 
 async function capture(page: Page, name: string) {
 	if (!SCREENSHOTS) return;
@@ -170,4 +172,65 @@ test("enriches a finding, reviews the diff and handles a failed re-check", async
 	// The success panel has no log view; the run record carries the explanation.
 	const { run } = await (await settled).json();
 	expect(run.log.join("\n")).toContain("OpenLIT applied the model's change to the review copy");
+});
+
+test("opens a pull request from a reviewed Enrich fix", async ({ page }) => {
+	test.skip(!process.env.E2E_CLICKHOUSE_URL, "Vault needs ClickHouse: set E2E_CLICKHOUSE_URL to run the full flow.");
+
+	await signIn(page);
+	await page.request.post("/api/vault", {
+		headers: sameOrigin(page),
+		data: { key: "ANTHROPIC_API_KEY", value: "sk-ant-e2e-fake-key-0000000000", tags: [] },
+	});
+	await ensureConnector(page);
+	// Pull requests use the connector's GitHub token (encrypted on the connector).
+	const { connectors = [] } = await (await page.request.get("/api/scanners")).json();
+	const token = await page.request.patch(`/api/connectors/${encodeURIComponent(connectors[0].id)}`, {
+		headers: sameOrigin(page),
+		data: { credentials: { githubToken: "ghp_e2eFakeToken000000000000000000000000" } },
+	});
+	expect(token.ok(), await token.text()).toBeTruthy();
+	await page.request.post(`${GITHUB}/__reset`);
+
+	// A new scan is a new job, so the finding starts without an Enrich run.
+	await page.goto("/scanner");
+	const scanned = page.waitForResponse(
+		(response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/scan")
+	);
+	await page.getByRole("button", { name: "Run scan", exact: true }).click();
+	expect((await scanned).ok()).toBeTruthy();
+	await page.getByText(FINDING).first().click();
+	await expect(page.getByRole("heading", { name: FINDING })).toBeVisible();
+	await page.getByRole("button", { name: "Enrich", exact: true }).click();
+	await enrichDialog(page).getByRole("button", { name: "Enrich", exact: true }).click();
+	await expect(page.getByText("Enrich ready for review")).toBeVisible();
+
+	// X05: the pull request form, prefilled.
+	await expect(page.getByLabel("Pull request title")).not.toHaveValue("");
+	await expect(page.getByLabel("Branch", { exact: true })).toHaveValue(/^trustabl\/enrich-csdk-101-/);
+	await expect(page.getByRole("switch", { name: "Open as draft" })).toBeChecked();
+	await capture(page, "X05-enrich-pull-request-form");
+	const branch = await page.getByLabel("Branch", { exact: true }).inputValue();
+	await page.getByRole("button", { name: "Create pull request" }).click();
+
+	// X06: the pull request is open.
+	await expect(page.getByText(/Pull request #43 opened/)).toBeVisible();
+	await expect(page.getByText("Enrich applied in PR #43")).toBeVisible();
+	await expect(page.getByText(/Checks: 2\/2 passing/)).toBeVisible();
+	await expect(page.getByText("Enrich PR #43 open")).toBeVisible();
+	await expect(page.getByRole("link", { name: "View on GitHub" })).toHaveAttribute("href", /\/pull\/43$/);
+	await capture(page, "X06-enrich-pull-request-open");
+
+	// The pull request survives a reload.
+	await page.reload();
+	await page.getByText(FINDING).first().click();
+	await expect(page.getByText("Enrich PR #43 open")).toBeVisible();
+
+	// The branch carries the reviewed change.
+	const state = await (await page.request.get(`${GITHUB}/__state`)).json();
+	expect(state.branches).toContain(branch);
+	const committed = Object.values(state.files[branch] as Record<string, string>).join("\n");
+	expect(committed).toContain('tools=["Glob", "Read", "Write"]');
+	expect(committed).not.toContain('"Bash"');
+	expect(state.pulls[0]).toMatchObject({ head: branch, base: "main", draft: true });
 });

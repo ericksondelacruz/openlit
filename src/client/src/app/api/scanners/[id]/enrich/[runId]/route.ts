@@ -7,6 +7,7 @@ import {
 	getScannerEnrichRun,
 } from "@/lib/platform/connectors/scanner/enrich-crud";
 import { isScannerEnrichRunId } from "@/lib/platform/connectors/scanner/enrich-params";
+import { ScannerPrConflictError } from "@/lib/platform/connectors/scanner/github-pr";
 import { SCANNER_ENRICH_FAILED, SCANNER_ENRICH_RUN_ID_INVALID } from "@/constants/messages/en";
 
 type RouteContext = { params: { id: string; runId: string } };
@@ -28,9 +29,12 @@ async function DELETEHandler(_request: Request, { params }: RouteContext) {
 	if (!isScannerEnrichRunId(params.runId)) {
 		return Response.json({ err: SCANNER_ENRICH_RUN_ID_INVALID }, { status: 400 });
 	}
-	const [err, result] = await asaw(discardScannerEnrich(params.id, params.runId));
-	if (err) return errorResponse(err, SCANNER_ENRICH_FAILED);
-	return Response.json(result);
+	// Not `asaw`: it stringifies errors, and a run with a pull request answers 409.
+	try {
+		return Response.json(await discardScannerEnrich(params.id, params.runId));
+	} catch (error) {
+		return errorResponse(error, SCANNER_ENRICH_FAILED, error instanceof ScannerPrConflictError ? 409 : 400);
+	}
 }
 
 export const GET = withScannerAccess("read", GETHandler);

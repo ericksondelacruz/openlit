@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Check, Copy, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, GitPullRequest, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ResizeablePanel } from "@/components/ui/resizeable-panel";
@@ -12,6 +12,7 @@ import type { ScannerFinding, ScannerJob } from "@/lib/platform/connectors/scann
 import ScannerEnrichDialog from "./scanner-enrich-dialog";
 import ScannerEnrichPanel from "./scanner-enrich-panel";
 import { useScannerEnrich } from "./use-scanner-enrich";
+import { useScannerEnrichPr } from "./use-scanner-enrich-pr";
 
 const COPIED_FEEDBACK_MS = 2000;
 
@@ -92,6 +93,14 @@ export default function ScannerFindingSheet({
 		jobId: job?.id,
 		alertNumber,
 	});
+	const enrichPr = useScannerEnrichPr(finding ? connectorId : undefined, enrich.run);
+	const pullRequest = enrichPr.info?.pullRequest || enrich.run?.pullRequest;
+	const prStatus = enrichPr.info?.status;
+	// A new run would hide this one; the server refuses it too until the PR is merged or closed.
+	const prBlocksEnrich =
+		enrichPr.creating ||
+		(Boolean(pullRequest) && prStatus?.state !== "merged" && prStatus?.state !== "closed");
+	const prState = prStatus ? messages.SCANNER_PR_STATE[prStatus.state] : undefined;
 	const [enrichOpen, setEnrichOpen] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -168,11 +177,24 @@ export default function ScannerFindingSheet({
 												{finding.ruleId ? ` · ${finding.ruleId}` : ""}
 											</p>
 										</div>
-										<span
-											className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${severityTone(finding.severity)}`}
-										>
-											{finding.severity}
-										</span>
+										<div className="flex items-center gap-2">
+											{pullRequest ? (
+												<a
+													href={pullRequest.url}
+													target="_blank"
+													rel="noreferrer"
+													className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 py-0.5 text-[11px] font-medium text-violet-700 dark:bg-violet-950/40 dark:text-violet-300"
+												>
+													<GitPullRequest className="h-3 w-3" />
+													<span>{messages.SCANNER_ENRICH_PR_CHIP(pullRequest.number, prState)}</span>
+												</a>
+											) : null}
+											<span
+												className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${severityTone(finding.severity)}`}
+											>
+												{finding.severity}
+											</span>
+										</div>
 									</div>
 									{location ? (
 										<p className="mt-3 truncate font-mono text-[11px] text-stone-500 dark:text-stone-400" title={location}>
@@ -188,6 +210,7 @@ export default function ScannerFindingSheet({
 											onCancel={() => void enrich.cancel()}
 											onDiscard={() => void enrich.discard()}
 											onRetry={() => void enrich.retry()}
+											pr={enrichPr}
 										/>
 									) : null}
 
@@ -233,11 +256,19 @@ export default function ScannerFindingSheet({
 														</Button>
 													) : null}
 													{canEnrich ? (
-														<span title={hasLocation ? undefined : messages.SCANNER_ENRICH_NO_LOCATION}>
+														<span
+															title={
+																!hasLocation
+																	? messages.SCANNER_ENRICH_NO_LOCATION
+																	: prBlocksEnrich
+																		? messages.SCANNER_PR_ALREADY_OPEN
+																		: undefined
+															}
+														>
 															<Button
 																size="sm"
 																className="h-7 gap-1.5 text-xs"
-																disabled={!hasLocation || enriching || enrich.busy}
+																disabled={!hasLocation || enriching || enrich.busy || prBlocksEnrich}
 																onClick={() => setEnrichOpen(true)}
 															>
 																<Sparkles className="h-3.5 w-3.5" />
@@ -263,6 +294,14 @@ export default function ScannerFindingSheet({
 									<MetaRow label={messages.SCANNER_PATH} value={location || undefined} />
 									<MetaRow label={messages.SCANNER_TOOL_NAME} value={finding.toolName} />
 									<MetaRow label={messages.SCANNER_DETECTED} value={job?.startedAt ? formatBrowserDateTime(job.startedAt) : undefined} />
+								<MetaRow
+									label={messages.SCANNER_ENRICH_PR_ROW}
+									value={
+										pullRequest
+											? messages.SCANNER_ENRICH_PR_ROW_VALUE(pullRequest.number, pullRequest.branch, prState)
+											: undefined
+									}
+								/>
 									<MetaRow label={messages.SCANNER_JOB_ID} value={job?.id} />
 									<MetaRow label={messages.SCANNER_CLI_VERSION} value={job?.cliVersion} />
 									<MetaRow label={messages.SCANNER_TARGET} value={job?.target} />

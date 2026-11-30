@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	applyEnrichReplacement,
+	applyUnifiedDiff,
 	compareRecheck,
 	diffStats,
 	locateRawFinding,
@@ -207,5 +208,59 @@ describe("unifiedLineDiff", () => {
 
 	it("is empty when nothing changed", () => {
 		expect(unifiedLineDiff("f.py", "a\n", "a\n")).toBe("");
+	});
+});
+
+describe("applyUnifiedDiff", () => {
+	const CASES: [string, string][] = [
+		["a\nb\nc\n", "a\nB\nc\n"],
+		["a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"],
+		["a\nb", "a\nB"],
+		["one\ntwo\nthree\nfour\nfive\n", "ONE\ntwo\nthree\nfour\nfive\n"],
+		["one\ntwo\nthree\nfour\nfive\n", "one\ntwo\nthree\nfour\nFIVE\n"],
+		["1\n2\n3\n4\n5\n6\n7\n8\n", "1\n2\n3\nx\ny\n4\n5\n6\n7\n8\n"],
+		["1\n2\n3\n4\n5\n6\n7\n8\n", "1\n2\n3\n6\n7\n8\n"],
+	];
+
+	it("round-trips unifiedLineDiff for LF, CRLF, no final newline, first and last line, insertions and deletions", () => {
+		for (const [before, after] of CASES) {
+			const diff = unifiedLineDiff("a/x.py", before, after);
+			expect(applyUnifiedDiff(before, diff)).toEqual({ path: "a/x.py", content: after });
+		}
+	});
+
+	it("applies two hunks", () => {
+		const before = `${Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+		const diff = [
+			"--- a/f.txt",
+			"+++ b/f.txt",
+			"@@ -2,3 +2,3 @@",
+			" line 2",
+			"-line 3",
+			"+LINE 3",
+			" line 4",
+			"@@ -15,3 +15,4 @@",
+			" line 15",
+			"-line 16",
+			"+LINE 16",
+			"+line 16b",
+			" line 17",
+			"",
+		].join("\n");
+		const expected = before.replace("line 3\n", "LINE 3\n").replace("line 16\n", "LINE 16\nline 16b\n");
+		expect(applyUnifiedDiff(before, diff)).toEqual({ path: "f.txt", content: expected });
+	});
+
+	it("returns null when a context or removed line differs", () => {
+		const diff = unifiedLineDiff("x.py", "a\nb\nc\n", "a\nB\nc\n");
+		expect(applyUnifiedDiff("a\nb2\nc\n", diff)).toBeNull();
+		expect(applyUnifiedDiff("A\nb\nc\n", diff)).toBeNull();
+		expect(applyUnifiedDiff("a\r\nb\r\nc\r\n", diff)).toBeNull();
+	});
+
+	it("returns null for a diff without headers or hunks", () => {
+		expect(applyUnifiedDiff("a\n", "@@ -1 +1 @@\n-a\n+b\n")).toBeNull();
+		expect(applyUnifiedDiff("a\n", "--- a/x\n+++ b/x\n")).toBeNull();
+		expect(applyUnifiedDiff("a\n", "")).toBeNull();
 	});
 });

@@ -1,0 +1,10 @@
+---
+title: 'Get Enrich pull request'
+openapi: 'GET /api/scanners/{id}/enrich/{runId}/pr'
+---
+
+Return the pull request opened from a succeeded Enrich run, with its **state** and **checks** read from GitHub on each call.
+
+When the run has no pull request yet, the response carries **access** (whether the connector's token can push to the repository) and **defaults** (the suggested branch, title, and base branch).
+
+See [Scanner connectors](/latest/openlit/connectors/scanner#pull-requests) for the token it needs.

@@ -94,6 +94,20 @@ describe("enrich run persistence", () => {
 		expect(runs[0].log?.[199]).toBe("line 299");
 	});
 
+	it("never drops a run that holds a pull request when the history is full", async () => {
+		const pullRequest = { number: 43 } as ScannerEnrichRun["pullRequest"];
+		await upsertScannerEnrichRun(ID, makeRun("enrich:pr", { status: "succeeded", pullRequest }));
+		for (let index = 0; index < MAX_ENRICH_RUNS + 3; index += 1) {
+			await upsertScannerEnrichRun(ID, makeRun(`enrich:${index}`));
+		}
+		const runs = stored();
+		expect(runs).toHaveLength(MAX_ENRICH_RUNS + 1);
+		expect(runs[runs.length - 1]).toMatchObject({ id: "enrich:pr", pullRequest });
+		expect(runs.slice(0, MAX_ENRICH_RUNS).map((run) => run.id)).toEqual(
+			Array.from({ length: MAX_ENRICH_RUNS }, (_, index) => `enrich:${MAX_ENRICH_RUNS + 2 - index}`)
+		);
+	});
+
 	it("removes a run", async () => {
 		await upsertScannerEnrichRun(ID, makeRun("enrich:a"));
 		await removeScannerEnrichRun(ID, "enrich:a");

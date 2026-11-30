@@ -223,6 +223,66 @@ export function unifiedLineDiff(path: string, before: string, after: string): st
 	].join("\n");
 }
 
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/;
+
+/**
+ * Applies a unified diff to `content`, checking every context and removed
+ * line where the hunk says it is. Returns null when the diff is malformed or
+ * does not match, so a stale review is never applied. The file keeps its own
+ * final-newline state.
+ */
+export function applyUnifiedDiff(content: string, diff: string): { path: string; content: string } | null {
+	const diffLines = diff.split("\n");
+	const pathLine = diffLines.findIndex((line) => line.startsWith("+++ "));
+	if (pathLine < 1 || !diffLines[pathLine - 1].startsWith("--- ")) return null;
+	const path = diffLines[pathLine].slice(4).trim().replace(/^b\//, "");
+	if (!path) return null;
+
+	const lines = content.split("\n");
+	const finalNewline = lines[lines.length - 1] === "";
+	if (finalNewline) lines.pop();
+	const out: string[] = [];
+	let cursor = 0;
+	let hunks = 0;
+	let index = pathLine + 1;
+	while (index < diffLines.length) {
+		const header = diffLines[index].match(HUNK_HEADER);
+		if (!header) {
+			if (diffLines[index] === "") {
+				index += 1;
+				continue;
+			}
+			return null;
+		}
+		hunks += 1;
+		const oldStart = Number(header[1]);
+		const oldCount = header[2] === undefined ? 1 : Number(header[2]);
+		const start = oldCount === 0 ? oldStart : oldStart - 1;
+		if (start < cursor || start > lines.length) return null;
+		out.push(...lines.slice(cursor, start));
+		cursor = start;
+		let consumed = 0;
+		for (index += 1; index < diffLines.length && !diffLines[index].startsWith("@@"); index += 1) {
+			const line = diffLines[index];
+			const text = line.slice(1);
+			if (line.startsWith(" ") || line.startsWith("-")) {
+				if (lines[cursor] !== text) return null;
+				if (line.startsWith(" ")) out.push(text);
+				cursor += 1;
+				consumed += 1;
+			} else if (line.startsWith("+")) {
+				out.push(text);
+			} else if (line !== "" && !line.startsWith("\\")) {
+				return null;
+			}
+		}
+		if (consumed !== oldCount) return null;
+	}
+	if (!hunks) return null;
+	out.push(...lines.slice(cursor));
+	return { path, content: `${out.join("\n")}${finalNewline ? "\n" : ""}` };
+}
+
 export function diffStats(diff: string): { additions: number; deletions: number } {
 	let additions = 0;
 	let deletions = 0;

@@ -3015,6 +3015,81 @@ export const SCANNER_ENRICH_FAILED_CLONE = "Enrich failed: the repository could 
 export const SCANNER_ENRICH_FAILED_INTERRUPTED = "Enrich interrupted";
 export const SCANNER_ENRICH_FAILED_ERROR = "Enrich failed";
 export const SCANNER_ENRICH_CANCELLED_TITLE = "Enrich cancelled";
+// Scanner pull requests (shared by Forge and Enrich)
+export const SCANNER_PR_ACCESS_NO_TOKEN = "Add a GitHub token to the connector to open pull requests.";
+export const SCANNER_PR_ACCESS_NO_REPO = (repo: string) => `The connector GitHub token cannot see ${repo}.`;
+export const SCANNER_PR_ACCESS_READ_ONLY = (repo: string) =>
+	`The connector GitHub token cannot push to ${repo}. It needs contents: write and pull_requests: write.`;
+export const SCANNER_PR_ACCESS_SCOPE_MISSING = (repo: string) =>
+	`The connector GitHub token is missing the repo scope, so it cannot push to ${repo}.`;
+export const SCANNER_PR_ACCESS_OK = (repo: string) =>
+	`Connector GitHub token can push branches and open pull requests on ${repo} (contents: write, pull_requests: write).`;
+export const SCANNER_PR_ACCESS_UNVERIFIED = (repo: string) =>
+	`GitHub does not report a fine-grained token's permissions. The connector token needs contents: write and pull_requests: write on ${repo}; the first push confirms it.`;
+export const SCANNER_PR_TOKEN_REJECTED = "GitHub rejected the connector token.";
+export const SCANNER_PR_WRITE_DENIED = "The connector GitHub token cannot write to this repository.";
+export const SCANNER_PR_DRAFT_UNSUPPORTED =
+	'Draft pull requests are not available for this repository. Turn off "Open as draft" and try again.';
+export const SCANNER_PR_BRANCH_EXISTS = (branch: string) =>
+	`Branch ${branch} already exists. Choose another name.`;
+export const SCANNER_PR_BASE_INVALID = (base: string) => `Base branch ${base} does not exist.`;
+export const SCANNER_PR_NOTHING_TO_MERGE = "The new branch has no changes against the base branch.";
+export const SCANNER_PR_GITHUB_FAILED = (status: number) => `GitHub returned ${status}.`;
+export const SCANNER_PR_BRANCH_INVALID = "Enter a valid branch name.";
+export const SCANNER_PR_SAME_BRANCH = "The new branch must differ from the base branch.";
+export const SCANNER_PR_PATH_INVALID = "Enter a relative file path inside the repository.";
+export const SCANNER_PR_TITLE_INVALID = "Enter a title of up to 256 characters.";
+export const SCANNER_PR_BODY_INVALID = "The description is too long.";
+export const SCANNER_PR_DRAFT_INVALID = "Draft must be true or false.";
+export const SCANNER_PR_ALREADY_OPEN = "This run already has a pull request.";
+export const SCANNER_PR_IN_PROGRESS = "A pull request is already being opened for this run.";
+export const SCANNER_PR_NOT_OPEN =
+	"The pull request is no longer open. Create a new one from the latest run.";
+export const SCANNER_PR_RUN_NOT_READY = "Only a finished run with a result can open a pull request.";
+export const SCANNER_PR_FAILED = "Could not open the pull request.";
+export const SCANNER_PR_STATUS_FAILED = "Could not load the pull request.";
+export const SCANNER_PR_TITLE_LABEL = "Pull request title";
+export const SCANNER_PR_BRANCH_LABEL = "Branch";
+export const SCANNER_PR_BASE_BRANCH_LABEL = "Base branch";
+export const SCANNER_PR_NEW_BRANCH_LABEL = "New branch";
+export const SCANNER_PR_DESCRIPTION_LABEL = "Description";
+export const SCANNER_PR_DRAFT_LABEL = "Open as draft";
+export const SCANNER_PR_DRAFT_HINT = "Reviewers are not requested until it is marked ready.";
+export const SCANNER_PR_CREATE = "Create pull request";
+export const SCANNER_PR_VIEW_ON_GITHUB = "View on GitHub";
+export const SCANNER_PR_STATE = { open: "open", merged: "merged", closed: "closed" } as const;
+// Enrich pull requests
+export const SCANNER_PR_DIFF_STALE =
+	"The file changed since the scanned commit, so the reviewed diff no longer applies. Run Enrich again.";
+export const SCANNER_ENRICH_PR_BODY = (input: {
+	ruleId: string;
+	location: string;
+	explanation?: string;
+	recheck: boolean;
+	resolved?: boolean;
+	newFindings?: number;
+}) =>
+	[
+		input.explanation,
+		`Rule: ${input.ruleId} at ${input.location}`,
+		input.recheck
+			? `Re-check: ${input.ruleId} ${input.resolved ? "resolved" : "still detected"} · ${input.newFindings || 0} new findings`
+			: "Re-check: skipped",
+		"Opened from OpenLIT Scanner (Enrich).",
+	]
+		.filter(Boolean)
+		.join("\n\n");
+export const SCANNER_ENRICH_PR_OPENED = (number: number, branch: string, base: string) =>
+	`Pull request #${number} opened: ${branch} → ${base}`;
+export const SCANNER_ENRICH_APPLIED_IN_PR = (number: number) => `Enrich applied in PR #${number}`;
+export const SCANNER_ENRICH_PR_CHIP = (number: number, state?: string) =>
+	state ? `Enrich PR #${number} ${state}` : `Enrich PR #${number}`;
+export const SCANNER_ENRICH_PR_ROW = "Enrich PR";
+export const SCANNER_ENRICH_PR_ROW_VALUE = (number: number, branch: string, state?: string) =>
+	`#${number}${state ? ` ${state}` : ""} · ${branch}`;
+export const SCANNER_ENRICH_PR_CHECKS = (passed: number, total: number) => `Checks: ${passed}/${total} passing`;
+export const SCANNER_ENRICH_PR_CLOSES = (base: string) =>
+	`The finding closes automatically when a scan of ${base} no longer reports it.`;
 export const SCANNER_LOAD_FAILED = "Failed to load scanner data.";
 export const SCANNER_INSTALL_FAILED = "Failed to prepare the scanner runtime.";
 export const SCANNER_PAGE_DESCRIPTION =
