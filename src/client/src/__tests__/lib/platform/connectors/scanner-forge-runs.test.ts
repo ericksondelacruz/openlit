@@ -17,6 +17,7 @@ import {
 	isScannerForgeRunId,
 	prependScannerForgeRun,
 	summarizeForgeRun,
+	updateScannerForgeRun,
 } from "@/lib/platform/connectors/scanner/forge-runs";
 import type { ScannerForgeRun } from "@/lib/platform/connectors/scanner/types";
 import { SCANNER_FORGE_FAILED } from "@/constants/messages/en";
@@ -102,6 +103,18 @@ describe("prependScannerForgeRun", () => {
 		expect(mockUpdate.mock.calls[0][0].where).toEqual({ id: "scanner:1" });
 	});
 
+	it("never drops a run that holds a pull request when the history is full", async () => {
+		const pullRequest = { number: 42 } as ScannerForgeRun["pullRequest"];
+		const existing = Array.from({ length: 9 }, (_, i) => run({ id: `forge:old${i}` }));
+		mockFindFirst.mockResolvedValue({
+			metadata: JSON.stringify({ forgeRuns: [...existing, run({ id: "forge:pr", pullRequest })] }),
+		});
+		const next = await prependScannerForgeRun("scanner:1", run({ id: "forge:new" }));
+		expect(next).toHaveLength(11);
+		expect(next.at(-1)).toMatchObject({ id: "forge:pr", pullRequest });
+		expect(next.slice(0, 10).map((item) => item.id)).toEqual(["forge:new", ...existing.map((item) => item.id)]);
+	});
+
 	it("drops abandoned running entries once a run finishes", async () => {
 		mockFindFirst.mockResolvedValue({
 			metadata: JSON.stringify({ forgeRuns: [run({ id: "forge:stuck", status: "running" })] }),
@@ -113,6 +126,28 @@ describe("prependScannerForgeRun", () => {
 	it("does nothing when the connector is gone", async () => {
 		mockFindFirst.mockResolvedValue(null);
 		await prependScannerForgeRun("scanner:1", run());
+		expect(mockUpdate).not.toHaveBeenCalled();
+	});
+});
+
+describe("updateScannerForgeRun", () => {
+	it("patches only the matching run and keeps the order", async () => {
+		const runs = [run({ id: "forge:new" }), run({ id: "forge:1" }), run({ id: "forge:old" })];
+		mockFindFirst.mockResolvedValue({ metadata: JSON.stringify({ category: "scanner", jobs: [], forgeRuns: runs }) });
+		await updateScannerForgeRun("scanner:1", "forge:1", { error: "patched" });
+		const stored = storedMetadata();
+		const ids = (stored.forgeRuns as ScannerForgeRun[]).map((item) => item.id);
+		expect(ids).toEqual(["forge:new", "forge:1", "forge:old"]);
+		expect((stored.forgeRuns as ScannerForgeRun[])[1].error).toBe("patched");
+		expect((stored.forgeRuns as ScannerForgeRun[])[0].error).toBeUndefined();
+		expect(stored.jobs).toEqual([]);
+	});
+
+	it("does nothing for an unknown run or connector", async () => {
+		mockFindFirst.mockResolvedValue({ metadata: JSON.stringify({ forgeRuns: [run()] }) });
+		await updateScannerForgeRun("scanner:1", "forge:missing", { error: "x" });
+		mockFindFirst.mockResolvedValue(null);
+		await updateScannerForgeRun("scanner:1", "forge:1", { error: "x" });
 		expect(mockUpdate).not.toHaveBeenCalled();
 	});
 });

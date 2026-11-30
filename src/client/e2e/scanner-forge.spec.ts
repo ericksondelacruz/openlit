@@ -6,6 +6,9 @@ const STATE_DIR = process.env.E2E_STATE_DIR || "";
 const STALE_FLAG = join(STATE_DIR, "forge-stale");
 const SCREENSHOTS = process.env.E2E_SCREENSHOTS_DIR;
 const TARGET = "https://github.com/anthropics/claude-agent-sdk-demos";
+const SKILL_PATH = ".claude/skills/trustabl-pre-coding/SKILL.md";
+/** Fake GitHub API (e2e/fixtures/github.js). */
+const GITHUB = `http://localhost:${process.env.E2E_GITHUB_PORT || 3012}`;
 
 async function capture(page: Page, name: string) {
 	if (!SCREENSHOTS) return;
@@ -123,4 +126,70 @@ test("forges, reviews and regenerates a pre-coding skill", async ({ page }) => {
 
 	await page.getByRole("combobox", { name: "Forge run" }).click();
 	await expect(page.getByRole("option")).toHaveCount(2);
+});
+
+test("creates a pull request with the skill and updates it when the skill goes stale", async ({ page }) => {
+	await signIn(page);
+	const origin = { Origin: new URL(page.url()).origin };
+	// Pull requests use the connector's GitHub token (encrypted on the connector).
+	const { connectors = [] } = await (await page.request.get("/api/scanners")).json();
+	const token = await page.request.patch(`/api/connectors/${encodeURIComponent(connectors[0].id)}`, {
+		headers: origin,
+		data: { credentials: { githubToken: "ghp_e2eFakeToken000000000000000000000000" } },
+	});
+	expect(token.ok(), await token.text()).toBeTruthy();
+	await page.request.post(`${GITHUB}/__reset`);
+
+	await page.goto("/scanner");
+	await forgeTab(page).click();
+	await expect(forgeTab(page).getByText("Current")).toBeVisible();
+
+	// F07: the dialog, prefilled.
+	await page.getByRole("button", { name: "Create PR", exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: "Create pull request with this skill" });
+	await expect(dialog.getByText(/opens a pull request on anthropics\/claude-agent-sdk-demos/)).toBeVisible();
+	await expect(dialog.getByLabel("Base branch")).toHaveValue("main");
+	await expect(dialog.getByLabel("New branch")).toHaveValue("trustabl/pre-coding-skill");
+	await expect(dialog.getByLabel("File path in repository")).toHaveValue(SKILL_PATH);
+	await expect(dialog.getByLabel("Pull request title")).toHaveValue(
+		"chore: add Trustabl pre-coding skill for claude_sdk and mcp"
+	);
+	await expect(dialog.getByRole("status")).toContainText("can push");
+	await capture(page, "F07-create-skill-pr-dialog");
+	await dialog.getByRole("button", { name: "Create pull request" }).click();
+
+	// F08: the pull request is open.
+	await expect(dialog).toBeHidden();
+	await expect(
+		page.getByText(
+			`Pull request #43 opened on anthropics/claude-agent-sdk-demos: trustabl/pre-coding-skill → main adds ${SKILL_PATH}`
+		)
+	).toBeVisible();
+	await expect(page.getByText("PR #43 open")).toBeVisible();
+	await expect(page.getByRole("button", { name: "PR opened" })).toBeDisabled();
+	await expect(page.getByRole("link", { name: "View on GitHub" })).toHaveAttribute("href", /\/pull\/43$/);
+	await capture(page, "F08-skill-pr-opened");
+
+	await page.reload();
+	await forgeTab(page).click();
+	await expect(page.getByText("PR #43 open")).toBeVisible();
+
+	const opened = await (await page.request.get(`${GITHUB}/__state`)).json();
+	expect(opened.branches).toEqual(["trustabl/pre-coding-skill"]);
+	expect(opened.files["trustabl/pre-coding-skill"][SKILL_PATH]).toContain("name: trustabl-pre-coding");
+	expect(opened.pulls[0]).toMatchObject({ head: "trustabl/pre-coding-skill", base: "main", draft: false });
+
+	// F09: the rules moved on; regenerate into the open pull request.
+	writeFileSync(STALE_FLAG, "");
+	await page.reload();
+	await forgeTab(page).click();
+	await expect(page.getByText("The copy in PR #43 is also out of date.")).toBeVisible();
+	await capture(page, "F09-skill-stale-update-pr");
+	rmSync(STALE_FLAG, { force: true });
+	await page.getByRole("button", { name: "Regenerate & update PR" }).click();
+	await expect(page.getByText("Pull request #43 updated with the new skill.")).toBeVisible();
+	await expect(forgeTab(page).getByText("Current")).toBeVisible();
+	await expect(page.getByText("PR #43 open")).toBeVisible();
+	await page.getByRole("combobox", { name: "Forge run" }).click();
+	await expect(page.getByRole("option")).toHaveCount(3);
 });

@@ -103,16 +103,39 @@ Connector defaults apply when you run with defaults. Override them for one job f
     Open the **Run Analyzer** menu and choose **Run Forge**, or **Run Forge with new parameters** to pick policies, an output file name, and a rules ref. Without an Analyzer scan, pick the policies yourself.
   </Step>
   <Step title="Use the skill">
-    The **Forge skill** tab shows the outline, rule counts, and the rendered or raw `SKILL.md`. **Copy** or **Download** it into your repository, for example as `.claude/skills/trustabl-pre-coding/SKILL.md`.
+    The **Forge skill** tab shows the outline, rule counts, and the rendered or raw `SKILL.md`. **Copy** or **Download** it into your repository, for example as `.claude/skills/trustabl-pre-coding/SKILL.md`, or open a pull request with **Create PR**.
   </Step>
 </Steps>
 
 | Behaviour | Detail |
 | --- | --- |
-| **No clone** | Forge runs in an empty temporary directory on the OpenLIT server with explicit `--policy` values. The repository is not cloned and no GitHub token is used. |
+| **No clone** | Forge runs in an empty temporary directory on the OpenLIT server with explicit `--policy` values. The repository is not cloned and no GitHub token is used to generate the skill. |
 | **Parameters** | The dialog shows the policies and flags the installed CLI reports (`trustabl forge --help`), such as `--rules-ref`. |
 | **Current or stale** | OpenLIT runs `trustabl forge check` on the selected skill. **Stale** means the rules changed after the skill was generated; use **Regenerate**. |
 | **History** | The last 10 forge runs per connector are kept. Skills larger than 512 KB are not stored. |
+
+### Pull requests
+
+**Create PR** opens a GitHub pull request that adds the skill to the repository. In the dialog, choose the base branch and the new branch, the file path, the title, the description, and **Open as draft**:
+
+- **Claude Code skill** puts the file at `.claude/skills/trustabl-pre-coding/SKILL.md`, where Claude Code loads project skills.
+- **Repository root** puts it at `SKILL.md`.
+- **Custom path** lets you type any relative path. If a file already exists at that path, the pull request updates it.
+
+OpenLIT branches from the head of the base branch, commits the skill, and opens the pull request. The skill view then shows a **PR #n** chip with its state, a banner with **View on GitHub**, and **PR opened** in place of **Create PR**. The state is read from GitHub each time you open the skill.
+
+When the skill goes stale while its pull request is open, the stale banner offers **Regenerate & update PR**. OpenLIT runs Forge again with the same parameters, commits the new skill to the pull request's branch, and selects the new run, which now holds the pull request. Once the pull request is merged or closed, the banner offers plain **Regenerate**.
+
+A repository has one open skill pull request at a time. While it is open, other forge runs for the repository show its chip and a disabled **PR opened** instead of **Create PR**. Runs that hold a pull request are kept even after 10 newer runs.
+
+The connector's GitHub token now writes to the repository, so it needs more than read access:
+
+| Token type | Permissions |
+| --- | --- |
+| Classic | `repo` |
+| Fine-grained | **Contents: write** and **Pull requests: write** |
+
+The dialog shows whether the token can push and disables **Create pull request** when it cannot. Only GitHub repositories are supported.
 
 ## Coding agents and Otter
 
@@ -133,6 +156,9 @@ Authenticate with an OpenLIT API key and send organisation, project, and environ
 | `POST` | `/api/scanners/{id}/forge` | Run Trustabl Forge. Omit `policies` to use the latest Analyzer scan. Returns `{ connector, run }` without the skill content. |
 | `GET` | `/api/scanners/{id}/forge/{runId}` | One forge run, including the generated `SKILL.md`. |
 | `GET` | `/api/scanners/{id}/forge/{runId}/check` | Whether the skill is `current` or `stale` against the current rules. |
+| `GET` | `/api/scanners/{id}/forge/{runId}/pr` | The run's pull request with live state and checks, or the token check and defaults. |
+| `POST` | `/api/scanners/{id}/forge/{runId}/pr` | Open a pull request with the skill (`baseBranch`, `branch`, `path`, `title`, `body`, `draft`). |
+| `PUT` | `/api/scanners/{id}/forge/{runId}/pr` | Regenerate the skill and commit it to the run's open pull request. Returns the new run. |
 
 `POST /api/scanners/{id}/scan` can take several minutes (up to 300 seconds). A second scan is rejected while one is already running on the same connector. The same applies to `POST /api/scanners/{id}/forge`, which usually finishes in a few seconds.
 

@@ -10,6 +10,7 @@
 import type { ConnectorHealthResult, ConnectorRuntime } from "../types";
 import type { AuthStyle, FieldDef } from "../datasource/types";
 import type { ScannerCliSchema, ScannerForgeSchema } from "./cli-schema";
+import type { ScannerPullRequest } from "./github-pr";
 
 export interface ScannerCapabilities {
 	install: boolean;
@@ -213,6 +214,8 @@ export interface ScannerForgeRun {
 	summary?: ScannerForgeSkillSummary;
 	/** SKILL.md body. Only returned by the single-run endpoint. */
 	content?: string;
+	/** Pull request that carries this run's SKILL.md. */
+	pullRequest?: ScannerPullRequest;
 }
 
 /** Result of `trustabl forge check` for a stored run. */

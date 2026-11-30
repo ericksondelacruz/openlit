@@ -61,7 +61,8 @@ export async function prependScannerForgeRun(
 		if (run.status !== "running" && item.status === "running") return false;
 		return true;
 	});
-	const next = [run, ...withoutStale].slice(0, MAX_FORGE_RUNS);
+	// A run is the only record of its pull request, so the cap never drops one.
+	const next = [run, ...withoutStale].filter((item, index) => index < MAX_FORGE_RUNS || item.pullRequest);
 	await prisma.connectorInstance.update({
 		where: { id: instanceId },
 		data: {
@@ -73,4 +74,30 @@ export async function prependScannerForgeRun(
 		},
 	});
 	return next;
+}
+
+/** Patches one stored run in place; unlike prepend, the run keeps its position. */
+export async function updateScannerForgeRun(
+	instanceId: string,
+	runId: string,
+	patch: Partial<ScannerForgeRun>
+): Promise<void> {
+	const existing = await prisma.connectorInstance.findFirst({
+		where: { id: instanceId },
+		select: { metadata: true },
+	});
+	if (!existing) return;
+	const metadata = parseJsonObject(existing.metadata || "{}");
+	const current = forgeRunsFromMetadata(existing.metadata || "{}");
+	if (!current.some((item) => item.id === runId)) return;
+	await prisma.connectorInstance.update({
+		where: { id: instanceId },
+		data: {
+			metadata: JSON.stringify({
+				...metadata,
+				category: "scanner",
+				forgeRuns: current.map((item) => (item.id === runId ? { ...item, ...patch, id: runId } : item)),
+			}),
+		},
+	});
 }

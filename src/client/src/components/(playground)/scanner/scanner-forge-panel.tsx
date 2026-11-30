@@ -2,14 +2,19 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, Clock, Hammer, History, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import ScannerForgePrDialog from "@/components/(playground)/scanner/scanner-forge-pr-dialog";
 import ScannerForgeSkillView, {
 	ScannerForgeRunPicker,
 } from "@/components/(playground)/scanner/scanner-forge-skill-view";
+import { useScannerForgePr } from "@/components/(playground)/scanner/use-scanner-forge-pr";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import getMessage from "@/constants/messages";
 import { getRequestHeaders } from "@/utils/api";
 import { formatBrowserDateTime } from "@/utils/date";
+import { scannerRepoDisplayLabel } from "@/lib/platform/connectors/scanner/job-repos";
+import { scannerRepoKey } from "@/lib/platform/connectors/scanner/target";
 import type {
 	ScannerForgeCheck,
 	ScannerForgePolicySource,
@@ -274,6 +279,8 @@ export default function ScannerForgePanel({
 	check,
 	loadingDetail,
 	loadError,
+	connectorId,
+	onPullRequestUpdated,
 }: {
 	runs: ScannerForgeRun[];
 	selectedRun?: ScannerForgeRun;
@@ -287,8 +294,28 @@ export default function ScannerForgePanel({
 	check?: ScannerForgeCheck;
 	loadingDetail: boolean;
 	loadError?: string;
+	/** Enables pull requests; without it the skill view has no Create PR. */
+	connectorId?: string;
+	/** Called with the new run after "Regenerate & update PR". */
+	onPullRequestUpdated?: (run: ScannerForgeRun) => void;
 }) {
 	const messages = getMessage();
+	const pr = useScannerForgePr(connectorId, selectedRun);
+	const [prDialogOpen, setPrDialogOpen] = useState(false);
+	const pullRequest = pr.info?.pullRequest || selectedRun?.pullRequest || detail?.pullRequest;
+	const repo = selectedRun ? scannerRepoDisplayLabel(scannerRepoKey(selectedRun.target) || selectedRun.target) : "";
+
+	const updatePr = async () => {
+		const run = await pr.update();
+		if (run) {
+			if (pullRequest) toast.success(messages.SCANNER_FORGE_PR_UPDATED(pullRequest.number));
+			onPullRequestUpdated?.(run);
+		}
+	};
+
+	useEffect(() => {
+		if (pr.error && !prDialogOpen) toast.error(pr.error);
+	}, [pr.error, prDialogOpen]);
 
 	if (forging) return <ForgeRunning forging={forging} onCancel={onCancel} />;
 	if (!runs.length || !selectedRun) {
@@ -318,13 +345,46 @@ export default function ScannerForgePanel({
 		);
 	}
 	return (
-		<ScannerForgeSkillView
-			run={selectedRun}
-			detail={detail}
-			check={check}
-			runs={runs}
-			onSelectRun={onSelectRun}
-			onRegenerate={onRegenerate}
-		/>
+		<>
+			<ScannerForgeSkillView
+				run={selectedRun}
+				detail={detail}
+				check={check}
+				runs={runs}
+				onSelectRun={onSelectRun}
+				onRegenerate={onRegenerate}
+				repo={repo}
+				pullRequest={pullRequest}
+				prStatus={pr.info?.status}
+				prBusy={pr.busy}
+				onCreatePr={
+					connectorId
+						? () => {
+								pr.clearError();
+								setPrDialogOpen(true);
+							}
+						: undefined
+				}
+				onUpdatePr={connectorId ? () => void updatePr() : undefined}
+				existing={pullRequest ? undefined : pr.info?.existing}
+			/>
+			{connectorId ? (
+				<ScannerForgePrDialog
+					open={prDialogOpen}
+					onOpenChange={setPrDialogOpen}
+					repo={repo}
+					info={pr.info}
+					busy={pr.busy}
+					error={pr.error}
+					loadError={pr.loadError}
+					onRetry={pr.reload}
+					onSubmit={(input) => {
+						void pr.create(input).then((created) => {
+							if (created) setPrDialogOpen(false);
+						});
+					}}
+				/>
+			) : null}
+		</>
 	);
 }
